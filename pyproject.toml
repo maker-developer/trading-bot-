@@ -10,6 +10,7 @@ exchange = ["ccxt>=4.0"]
 stocks = ["websockets>=12"]
 dashboard = ["streamlit>=1.40", "plotly>=5.20"]
 api = ["fastapi>=0.110", "uvicorn>=0.29"]
+push = ["httpx[http2]>=0.27", "cryptography>=42"]
 dev = ["pytest>=7.0", "httpx>=0.27"]
 
 [project.scripts]
@@ -19,6 +20,7 @@ tradingbot-run = "tradingbot.run:main"
 tradingbot-demo = "tradingbot.demo:main"
 tradingbot-api = "tradingbot.api:main"
 tradingbot-sync = "tradingbot.sync:main"
+tradingbot-lab = "tradingbot.lab:main"
 
 [build-system]
 requires = ["setuptools>=61"]

@@ -21,14 +21,15 @@ from .config import Config
 from .data import ccxt_client
 from .engine import Engine
 from .live import load_dotenv
-from .notifier import Notifier
+from .notifier import MultiNotifier, Notifier
+from .push import ApnsSender, PushNotifier
 from .store import Store
 
 log = logging.getLogger("tradingbot")
 
 
-def setup_logging(db_path: str) -> None:
-    log_file = Path(db_path).with_name("bot.log")
+def setup_logging(db_path: str, filename: str = "bot.log") -> None:
+    log_file = Path(db_path).with_name(filename)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     root = logging.getLogger()
     root.setLevel(logging.INFO)
@@ -46,6 +47,15 @@ def make_exchange(cfg: Config):
     return ccxt_client(cfg.exchange, **params)
 
 
+def build_notifier(cfg: Config, prefix: str = "") -> MultiNotifier:
+    """Telegram (si está configurado) + avisos push a los iPhones registrados.
+    Los iPhones se guardan en la base del bot principal; el laboratorio la lee."""
+    telegram = Notifier(cfg.telegram_token, cfg.telegram_chat_id, prefix=prefix)
+    sender = ApnsSender.from_config(cfg)
+    push = PushNotifier(sender, Store(cfg.db_path)) if sender else None
+    return MultiNotifier(telegram, push)
+
+
 def build(cfg: Config) -> Engine:
     store = Store(cfg.db_path)
     exchange = make_exchange(cfg)
@@ -54,8 +64,7 @@ def build(cfg: Config) -> Engine:
     else:
         broker = PaperBroker(store, cfg.paper_capital, cfg.paper_fee_pct, cfg.paper_slippage_pct)
     prefix = "[PAPEL] " if cfg.mode == "paper" else "[REAL] "
-    notifier = Notifier(cfg.telegram_token, cfg.telegram_chat_id, prefix=prefix)
-    return Engine(cfg, exchange, broker, store, notifier)
+    return Engine(cfg, exchange, broker, store, build_notifier(cfg, prefix))
 
 
 def main(argv: list[str] | None = None) -> None:

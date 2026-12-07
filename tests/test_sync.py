@@ -109,3 +109,36 @@ def test_old_unknown_and_foreign_commands(setup):
     assert weird["status"] == "error"
     assert foreign["status"] == "pending"  # de otro usuario: no se toca
     assert halt["status"] == "error" and "no está parado" in halt["result"]["detail"]
+
+
+def test_lab_and_health_in_snapshots(setup, tmp_path):
+    cfg, _, sb, bridge = setup
+    bridge.push()
+    assert sb.snapshots[(OWNER, "lab")]["available"] is False
+    assert "health" in sb.snapshots[(OWNER, "status")]
+
+
+def test_register_device_command(setup):
+    _, eng, sb, bridge = setup
+    ok = sb.add_command("register_device", {"token": "ab" * 32, "name": "iPhone"})
+    bad = sb.add_command("register_device", {"token": "no-hex"})
+    bridge.process_commands()
+    assert ok["status"] == "done"
+    assert bad["status"] == "error"
+    assert eng.store.get("push_devices")[0]["token"] == "ab" * 32
+
+
+def test_watchdog_alerts_once_and_on_recovery(setup):
+    cfg, eng, sb, bridge = setup
+    sent = []
+
+    class N:
+        def send(self, m):
+            sent.append(m)
+
+    bridge.notifier = N()
+    eng.store.set("last_step", "2020-01-01T00:00:00+00:00")
+    assert len(bridge.watchdog()) == 1 and "no responde" in sent[0]
+    assert bridge.watchdog() == []           # no repite el aviso
+    eng.store.set("last_step", datetime.now(timezone.utc).isoformat())
+    assert "vuelve" in bridge.watchdog()[0]

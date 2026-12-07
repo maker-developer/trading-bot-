@@ -51,6 +51,19 @@ class Config:
     telegram_token: str = ""
     telegram_chat_id: str = ""
 
+    # Avisos push al iPhone (opcional, GUIA.md paso 5d). La clave .p8 vive solo en la Mac.
+    apns_key_file: str = ""
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_topic: str = "com.robertomejias.botbtc"
+
+    # Laboratorio de estrategias en papel (tradingbot-lab)
+    lab_db_path: str = "data/lab.sqlite"
+    lab_funding_8h: float = 0.0001   # funding supuesto de perpetuos (≈ media histórica)
+
+    # Vigilancia: aviso si el bot o el laboratorio no dan señales de vida
+    stale_minutes: int = 10
+
     # Claves del exchange (solo modo live)
     api_key: str = ""
     api_secret: str = ""
@@ -95,10 +108,13 @@ class Config:
                 raise ValueError("Define BOT_MAX_LIVE_CAPITAL (USD máximos para el bot)")
         if not 0 < self.max_position_pct <= 1:
             raise ValueError("BOT_MAX_POSITION_PCT debe estar entre 0 y 1 (sin apalancamiento)")
+        if self.stale_minutes < 2:
+            raise ValueError("BOT_STALE_MINUTES debe ser al menos 2")
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(self.lab_db_path).parent.mkdir(parents=True, exist_ok=True)
 
     def public_dict(self) -> dict:
         """Configuración sin secretos, para logs y dashboard."""
-        hidden = {"telegram_token", "api_key", "api_secret"}
+        hidden = {"telegram_token", "api_key", "api_secret", "apns_key_file"}
         return {f.name: ("***" if f.name in hidden and getattr(self, f.name) else
                          getattr(self, f.name)) for f in fields(self)}

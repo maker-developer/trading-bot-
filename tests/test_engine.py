@@ -263,3 +263,26 @@ def test_env_example_parses(tmp_path, monkeypatch):
 
     for k in [k for k in os.environ if k.startswith(("BOT_", "TELEGRAM_", "EXCHANGE_", "ALPACA_"))]:
         os.environ.pop(k)  # limpiar lo que cargó load_dotenv
+
+
+def test_bad_ticker_is_not_traded(tmp_path):
+    eng, market, store, notes = make(tmp_path, [100] * 10 + [101, 102, 103, 104, 105])
+    market.fetch_ticker = lambda s: {"last": 105, "bid": 110, "ask": 100}  # horquilla invertida
+    eng.step()
+    assert eng.broker.balances()[1] == 0
+    assert store.get("last_step") is None   # el vigilante lo notará si persiste
+    assert store.frame("events")["message"].str.contains("descartado").any()
+
+
+def test_stale_candles_block_decisions_but_not_stops(tmp_path):
+    eng, market, store, notes = make(tmp_path, [100] * 10 + [101, 102, 103, 104, 105])
+    late = Clock(market)
+    eng.clock = lambda: late() + TF * 5   # el exchange lleva 5 velas sin publicar
+    eng.step()
+    assert eng.broker.balances()[1] == 0
+    assert store.get("candles_stale") is True
+    assert any("atrasadas" in s for s in notes.sent)
+    eng.clock = late
+    eng.step()
+    assert store.get("candles_stale") is False
+    assert eng.broker.balances()[1] > 0

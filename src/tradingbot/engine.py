@@ -23,6 +23,7 @@ from .backtest import annualized_volatility
 from .brokers import Ticker
 from .config import Config
 from .data import timeframe_to_timedelta
+from .lab import validate_ticker
 from .notifier import Notifier
 from .risk import RiskLimits, RiskManager
 from .store import Store
@@ -141,7 +142,15 @@ class Engine:
     def step(self) -> None:
         self._apply_overrides()
         now = self.clock()
-        ticker = Ticker.from_ccxt(self.market.fetch_ticker(self.cfg.symbol))
+        raw = self.market.fetch_ticker(self.cfg.symbol)
+        ref = (self.store.get("market") or {}).get("price")
+        if validate_ticker(raw, ref) is None:
+            # Precio imposible (horquilla invertida, cero, salto > 50 %): no se opera con él.
+            # No se actualiza last_step: si persiste, el vigilante avisará.
+            self._event("riesgo", f"Precio de {self.cfg.symbol} descartado por parecer "
+                        f"erróneo: {raw.get('bid')}/{raw.get('ask')} último {raw.get('last')}")
+            return
+        ticker = Ticker.from_ccxt(raw)
         price = ticker.last
         cash, qty = self.broker.balances()
         equity = cash + qty * price
@@ -179,9 +188,21 @@ class Engine:
         candles = self.closed_candles()
         if len(candles):
             last_ts = candles.index[-1]
-            if str(last_ts) != self.store.get("last_candle"):
-                self._on_candle(candles, ticker, halted, paused)
-                self.store.set("last_candle", str(last_ts))
+            stale = now - (last_ts + self.tf) > self.tf * 2
+            if stale:
+                # El exchange dejó de publicar velas: decidir con datos viejos sería a ciegas
+                if not self.store.get("candles_stale"):
+                    self._event("riesgo", f"⚠️ Velas de {self.cfg.symbol} atrasadas (última "
+                                f"{last_ts:%d/%m %H:%M} UTC). El bot no decide hasta que vuelvan; "
+                                "el stop sigue activo.", notify=True)
+                self.store.set("candles_stale", True)
+            else:
+                if self.store.get("candles_stale"):
+                    self._event("info", "Velas del exchange al día otra vez.")
+                self.store.set("candles_stale", False)
+                if str(last_ts) != self.store.get("last_candle"):
+                    self._on_candle(candles, ticker, halted, paused)
+                    self.store.set("last_candle", str(last_ts))
             self._save_market(candles, ticker)
 
         # 4) Registro

@@ -35,7 +35,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from .api import (COMMANDS, CommandError, build_status, chart_payload, equity_payload,
-                  events_payload, settings_payload, trades_payload)
+                  events_payload, lab_payload, settings_payload, trades_payload)
 from .config import Config
 from .live import load_dotenv
 from .store import Store
@@ -124,6 +124,15 @@ def snapshots(cfg: Config, store: Store) -> dict[str, dict]:
     }
     for days in EQUITY_PERIODS:
         snap[f"equity_{days}"] = equity_payload(store, days)
+    lab = lab_payload(cfg)
+    snap["lab"] = lab
+    if lab.get("available"):
+        from .lab import STRATEGIES
+
+        for sid in STRATEGIES:
+            detail = lab_payload(cfg, sid)["strategies"]
+            if detail:
+                snap[f"lab_{sid}"] = detail[0]
     return {k: _clean(v) for k, v in snap.items()}
 
 
@@ -132,11 +141,43 @@ def _parse_ts(s: str) -> datetime:
 
 
 class Bridge:
-    def __init__(self, cfg: Config, sb: Supabase, owner: str, clock=None) -> None:
+    def __init__(self, cfg: Config, sb: Supabase, owner: str, clock=None, notifier=None) -> None:
         self.cfg = cfg
         self.sb = sb
         self.owner = owner
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.notifier = notifier
+
+    def watchdog(self) -> list[str]:
+        """Vigilante: este proceso es independiente del bot y del laboratorio, así que
+        puede avisar si alguno se cuelga o se cae (y cuando vuelve)."""
+        from .api import health_payload
+
+        store = Store(self.cfg.db_path)
+        alerts = []
+        try:
+            h = health_payload(self.cfg, store)
+            checks = [("bot", "El bot principal", h["bot_ok"], h["bot_age_min"])]
+            if h["lab_age_min"] is not None:
+                checks.append(("lab", "El laboratorio", h["lab_ok"], h["lab_age_min"]))
+            for key, name, ok, age in checks:
+                was_ok = store.get(f"watch_{key}_ok", True)
+                if was_ok and not ok:
+                    mins = "nunca" if age is None else f"hace {age:.0f} min"
+                    alerts.append(f"⚠️ {name} no responde (última señal: {mins}). "
+                                  "Revisa la Mac mini.")
+                elif not was_ok and ok:
+                    alerts.append(f"✅ {name} vuelve a funcionar.")
+                if was_ok != ok:
+                    store.set(f"watch_{key}_ok", ok)
+                    store.add_event("riesgo" if not ok else "info", alerts[-1])
+        finally:
+            store.close()
+        for msg in alerts:
+            if self.notifier is not None:
+                self.notifier.send(msg)
+            log.warning(msg)
+        return alerts
 
     def push(self) -> None:
         store = Store(self.cfg.db_path)
@@ -186,9 +227,16 @@ class Bridge:
         self.sb.request("DELETE", f"/rest/v1/bot_commands?{q}", prefer="return=minimal")
 
     def run_forever(self, push_every: float = 30, poll_every: float = 4) -> None:
-        last_push = last_prune = 0.0
+        last_push = last_prune = last_watch = 0.0
         failures = 0
         while True:
+            now = time.monotonic()
+            if now - last_watch >= 60:
+                last_watch = now
+                try:
+                    self.watchdog()
+                except Exception:  # noqa: BLE001 — el vigilante tampoco debe tumbar el puente
+                    log.exception("Error en el vigilante")
             try:
                 changed = self.process_commands()
                 now = time.monotonic()
@@ -251,7 +299,9 @@ def main(argv: list[str] | None = None) -> None:
     cfg = Config.from_env()
     cfg.validate()
     Store(cfg.db_path).close()
-    bridge = Bridge(cfg, sb, owner)
+    from .run import build_notifier
+
+    bridge = Bridge(cfg, sb, owner, notifier=build_notifier(cfg, prefix=""))
     if args.once:
         n = bridge.process_commands()
         bridge.push()

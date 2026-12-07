@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse
 
 from .config import Config
 from .live import load_dotenv
+from .push import register_device
 from .store import Store, now_iso
 
 # Límites que la app puede tocar: (mínimo, máximo)
@@ -104,7 +105,126 @@ def build_status(cfg: Config, store: Store) -> dict:
         "last_candle": market.get("last_candle"),
         "settings": effective_settings(cfg, store),
         "server_time": now_iso(),
+        "health": health_payload(cfg, store),
     }
+
+
+def _age_minutes(ts: str | None) -> float | None:
+    if not ts:
+        return None
+    try:
+        t = pd.Timestamp(ts)
+        t = t.tz_localize("UTC") if t.tzinfo is None else t
+        return (pd.Timestamp.now(tz="UTC") - t).total_seconds() / 60
+    except (ValueError, TypeError):
+        return None
+
+
+def health_payload(cfg: Config, store: Store) -> dict:
+    """Salud de cada pieza del sistema, para el panel de la app."""
+    lab_ts = None
+    if Path(cfg.lab_db_path).exists():
+        lab = Store(cfg.lab_db_path)
+        try:
+            lab_ts = lab.get("lab_last_step")
+        finally:
+            lab.close()
+    bot_age, lab_age = _age_minutes(store.get("last_step")), _age_minutes(lab_ts)
+    return {
+        "bot_ok": bot_age is not None and bot_age < cfg.stale_minutes,
+        "bot_age_min": bot_age,
+        "lab_ok": lab_age is not None and lab_age < cfg.stale_minutes,
+        "lab_age_min": lab_age,
+        "push_devices": len(store.get("push_devices") or []),
+        "push_configured": bool(cfg.apns_key_file and cfg.apns_key_id and cfg.apns_team_id),
+    }
+
+
+# --- Laboratorio (tradingbot-lab): estrategias en papel en paralelo ---
+
+def _resample_points(df: pd.DataFrame, max_points: int = 400) -> pd.DataFrame:
+    if len(df) <= max_points:
+        return df
+    span = df["ts"].iloc[-1] - df["ts"].iloc[0]
+    rule = f"{max(1, int(span.total_seconds() / 3600 / max_points))}h"
+    return df.set_index("ts").resample(rule).last().dropna(subset=["equity"]).reset_index()
+
+
+def lab_payload(cfg: Config, strategy: str | None = None) -> dict:
+    """Clasificación de estrategias (o el detalle de una si `strategy`)."""
+    from .lab import STRATEGIES, LabStore, strategy_value
+
+    if not Path(cfg.lab_db_path).exists():
+        return {"available": False, "strategies": []}
+    store = LabStore(cfg.lab_db_path)
+    try:
+        prices = store.get("lab_prices") or {}
+        signals = store.get("lab_signals") or {}
+        bench = store.get("lab_bench") or {}
+        btc_now = prices.get("BTC/USD")
+        out = []
+        for sid, spec in STRATEGIES.items():
+            if strategy and sid != strategy:
+                continue
+            st = store.get(f"lab:{sid}")
+            if st is None:
+                continue
+            eq, gross, net = strategy_value(st, prices)
+            hist = store.lab_equity(sid)
+            day_ago = hist[hist["ts"] <= hist["ts"].iloc[-1] - pd.Timedelta(hours=24)] if len(hist) else hist
+            ref = float(day_ago["equity"].iloc[-1]) if len(day_ago) else st["start"]
+            spark = _resample_points(hist[hist["ts"] >= hist["ts"].iloc[-1] - pd.Timedelta(days=30)], 60) \
+                if len(hist) else hist
+            venues = {s.name: s for s in spec.sleeves}
+            positions = []
+            for name, sl in st["sleeves"].items():
+                for sym, qty in sl["pos"].items():
+                    px = prices.get(sym, 0.0)
+                    positions.append({
+                        "sleeve": name, "symbol": sym, "qty": qty, "price": px,
+                        "value": qty * px, "weight": qty * px / eq if eq > 0 else 0.0,
+                        "venue": venues[name].venue if name in venues else "spot",
+                        "signal": signals.get(sym)})
+            positions.sort(key=lambda x: -abs(x["value"]))
+            item = {
+                "id": sid, "name": spec.name, "summary": spec.summary, "risk": spec.risk,
+                "equity": eq, "start": st["start"], "pnl_pct": (eq / st["start"] - 1) * 100,
+                "change_24h_pct": (eq / ref - 1) * 100 if ref else 0.0,
+                "drawdown_pct": (eq / max(st["peak"], eq) - 1) * 100 if eq > 0 else -100.0,
+                "gross": gross / eq if eq > 0 else 0.0, "net": net / eq if eq > 0 else 0.0,
+                "halted": bool(st["halted"]), "started": st.get("started"),
+                "last_rebalance": st.get("last_rebalance"),
+                "spark": [round(float(v), 2) for v in spark["equity"]] if len(spark) else [],
+                "positions": positions,
+                "sleeves": [{"name": s.name, "weight": s.weight, "venue": s.venue,
+                             "symbols": len(s.symbols), "max_gross": s.params.max_gross,
+                             "long_only": s.params.long_only} for s in spec.sleeves],
+            }
+            if strategy:
+                pts = _resample_points(hist)
+                b0 = bench.get("btc")
+                item["equity_points"] = [
+                    {"t": r.ts.isoformat(), "equity": round(r.equity, 2),
+                     "idx": round(r.equity / st["start"] * 100, 2),
+                     "btc_idx": round(r.btc / b0 * 100, 2) if b0 and r.btc == r.btc and r.btc else None}
+                    for r in pts.itertuples()]
+                f = store.lab_fills(sid, limit=100)
+                item["fills"] = [{"t": r.ts.isoformat(), "sleeve": r.sleeve, "symbol": r.symbol,
+                                  "side": r.side, "qty": r.qty, "price": r.price,
+                                  "usd": r.qty * r.price, "fee": r.fee, "reason": r.reason}
+                                 for r in f.itertuples()]
+            out.append(item)
+        out.sort(key=lambda r: r["pnl_pct"], reverse=True)
+        return {
+            "available": True, "strategies": out, "signals": signals,
+            "last_step": store.get("lab_last_step"),
+            "last_rebalance": store.get("lab_last_rebalance"),
+            "btc_since_start_pct": (btc_now / bench["btc"] - 1) * 100
+            if btc_now and bench.get("btc") else None,
+            "bench_since": bench.get("ts"),
+        }
+    finally:
+        store.close()
 
 
 class CommandError(Exception):
@@ -213,11 +333,25 @@ def cmd_settings(cfg: Config, store: Store, body) -> dict:
     return settings_payload(cfg, store)
 
 
+def cmd_register_device(cfg: Config, store: Store, body) -> dict:
+    """La app pide recibir avisos push en este iPhone."""
+    if not isinstance(body, dict):
+        raise CommandError(400, "Formato no válido")
+    try:
+        devices = register_device(store, body.get("token"), str(body.get("name") or ""))
+    except ValueError as e:
+        raise CommandError(400, str(e))
+    _log(store, "🔔 iPhone registrado para recibir avisos.")
+    return {"devices": len(devices),
+            "push_configured": bool(cfg.apns_key_file and cfg.apns_key_id and cfg.apns_team_id)}
+
+
 COMMANDS = {
     "pause": lambda cfg, s, _p: cmd_pause(cfg, s),
     "resume": lambda cfg, s, _p: cmd_resume(cfg, s),
     "reset_halt": lambda cfg, s, _p: cmd_reset_halt(cfg, s),
     "settings": cmd_settings,
+    "register_device": cmd_register_device,
 }
 
 
@@ -286,6 +420,29 @@ def create_app(cfg: Config, token: str):
         except ValueError:
             raise HTTPException(status_code=400, detail="Formato no válido")
         return command("settings", s, body)
+
+    @app.post("/api/devices", dependencies=[Depends(auth)])
+    async def devices(request: Request, s: Store = Depends(store)):
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Formato no válido")
+        return command("register_device", s, body)
+
+    @app.get("/api/lab", dependencies=[Depends(auth)])
+    def lab():
+        return lab_payload(cfg)
+
+    @app.get("/api/lab/{strategy}", dependencies=[Depends(auth)])
+    def lab_detail(strategy: str):
+        from .lab import STRATEGIES
+
+        if strategy not in STRATEGIES:
+            raise HTTPException(status_code=404, detail="Estrategia desconocida")
+        data = lab_payload(cfg, strategy)
+        if not data["strategies"]:
+            raise HTTPException(status_code=404, detail="El laboratorio aún no ha arrancado")
+        return data["strategies"][0]
 
     @app.get("/api/settings", dependencies=[Depends(auth)])
     def get_settings(s: Store = Depends(store)):

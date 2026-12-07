@@ -87,3 +87,38 @@ class Notifier:
             self._offset = 0
         # Al arrancar se descartan mensajes viejos: un /pausa de ayer no debe aplicarse hoy.
         return [] if first_poll else commands
+
+
+class MultiNotifier:
+    """Envía cada aviso por todos los canales configurados (Telegram y push al
+    iPhone). Los comandos solo llegan por Telegram."""
+
+    def __init__(self, telegram: Notifier, push=None) -> None:
+        self.telegram, self.push = telegram, push
+        self.prefix = telegram.prefix
+        self._last_error_sent = 0.0
+
+    @property
+    def enabled(self) -> bool:
+        return self.telegram.enabled or bool(self.push and self.push.enabled)
+
+    def send(self, text: str) -> None:
+        self.telegram.send(text)
+        if self.push is not None:
+            try:
+                critical = text.startswith(("⛔", "💥", "⚠️"))
+                self.push.send(text, title=f"Bot BTC {self.prefix.strip()}".strip(),
+                               critical=critical)
+            except Exception as exc:  # un aviso fallido nunca debe parar el bot
+                log.warning("Aviso push fallido: %s", exc)
+
+    def error(self, text: str, every_seconds: float = 1800) -> None:
+        now = time.monotonic()
+        if now - self._last_error_sent >= every_seconds or self._last_error_sent == 0:
+            self._last_error_sent = now
+            self.send(f"⚠️ {text}")
+        else:
+            log.warning(text)
+
+    def poll_commands(self) -> list[str]:
+        return self.telegram.poll_commands()

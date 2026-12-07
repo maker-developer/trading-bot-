@@ -67,7 +67,7 @@ En otra Terminal (con `source .venv/bin/activate`) abre el dashboard:
 streamlit run dashboard/app.py
 ```
 
-En la computadora solo funciona mientras esté encendida. Para 24/7 usa el paso 5.
+En la computadora solo funciona mientras esté encendida. Para 24/7 usa el paso 5a (Mac) o 5b (servidor).
 
 **Es normal que pase días o semanas sin operar.** La estrategia espera
 tendencias claras.
@@ -94,11 +94,26 @@ nuevas; las ventas y stops siguen activos), `/reanudar`. Solo responde a tu chat
 
 ---
 
-## Paso 5. Funcionar 24/7 en un servidor (VPS)
+## Paso 5a. Funcionar 24/7 en una Mac siempre encendida (por ejemplo, una Mac mini)
 
-Un VPS es una computadora en la nube siempre encendida. Para este bot basta el
-plan más pequeño (unos 4-6 USD al mes): Hetzner (ubicación Ashburn, EE. UU.),
-DigitalOcean o AWS Lightsail. Elige **Ubuntu 24.04**.
+1. En **Configuración del Sistema → Energía**, activa "Evitar que entre en reposo
+   automáticamente" y "Arrancar automáticamente tras un corte de energía".
+2. Con el bot instalado (paso 1), ejecuta una vez:
+   ```bash
+   ./scripts/macos/install.sh
+   ```
+   El bot y el dashboard quedan como servicios: arrancan solos al iniciar la Mac
+   y se reinician si se cierran. Dashboard: http://localhost:8501
+3. Para quitarlos: `./scripts/macos/install.sh uninstall`. Tras cambiar `.env`,
+   vuelve a ejecutar `./scripts/macos/install.sh` para reiniciarlos.
+
+Si se va el internet o la luz, el bot se recupera solo al volver.
+
+## Paso 5b. Funcionar 24/7 en un servidor (VPS)
+
+Un VPS es una computadora en la nube siempre encendida. Recomendado:
+**DigitalOcean**, Droplet de 1 GB (unos 6 USD al mes), región Nueva York o
+Atlanta, con **Ubuntu 24.04**. (Hetzner subió mucho sus precios en EE. UU. en 2026.)
 
 En el servidor (conectado por SSH):
 

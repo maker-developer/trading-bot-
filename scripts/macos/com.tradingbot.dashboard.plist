@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.tradingbot.dashboard</string>
+  <key>ProgramArguments</key><array>
+    <string>__DIR__/.venv/bin/streamlit</string><string>run</string><string>dashboard/app.py</string>
+    <string>--server.address</string><string>127.0.0.1</string>
+    <string>--server.port</string><string>8501</string>
+    <string>--server.headless</string><string>true</string>
+    <string>--browser.gatherUsageStats</string><string>false</string>
+  </array>
+  <key>WorkingDirectory</key><string>__DIR__</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>__DIR__/data/launchd-dashboard-error.log</string>
+</dict>
+</plist>

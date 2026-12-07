@@ -12,3 +12,8 @@ results/
 *.sqlite-*
 data/*.log*
 research/__pycache__/
+
+# App iOS
+ios/**/*.xcodeproj/
+ios/**/Secrets.swift
+ios/**/build/

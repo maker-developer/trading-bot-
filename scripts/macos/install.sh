@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Instala el bot y el dashboard como servicios de macOS (launchd): arrancan al
+# Instala el bot, el dashboard y la API de la app como servicios de macOS (launchd): arrancan al
 # iniciar sesión y se reinician solos si se cierran.
 #   ./scripts/macos/install.sh            instalar / reiniciar
 #   ./scripts/macos/install.sh uninstall  quitar
@@ -9,19 +9,21 @@ AGENTS="$HOME/Library/LaunchAgents"
 UID_NUM="$(id -u)"
 mkdir -p "$AGENTS" "$DIR/data"
 
-for name in bot dashboard; do
+for name in bot dashboard api; do
   launchctl bootout "gui/$UID_NUM/com.tradingbot.$name" 2>/dev/null || true
 done
 if [[ "$1" == "uninstall" ]]; then
-  rm -f "$AGENTS/com.tradingbot.bot.plist" "$AGENTS/com.tradingbot.dashboard.plist"
+  rm -f "$AGENTS"/com.tradingbot.{bot,dashboard,api}.plist
   echo "Servicios quitados."; exit 0
 fi
 
 [[ -x "$DIR/.venv/bin/tradingbot-run" ]] || { echo "Primero instala el bot (GUIA.md, paso 1)."; exit 1; }
 [[ -f "$DIR/.env" ]] || cp "$DIR/.env.example" "$DIR/.env"
+# La clave de la app se crea antes de arrancar servicios (evita crearla dos veces)
+(cd "$DIR" && "$DIR/.venv/bin/tradingbot-api" --show-token >/dev/null)
 
-for name in bot dashboard; do
+for name in bot dashboard api; do
   sed "s|__DIR__|$DIR|g" "$DIR/scripts/macos/com.tradingbot.$name.plist" > "$AGENTS/com.tradingbot.$name.plist"
   launchctl bootstrap "gui/$UID_NUM" "$AGENTS/com.tradingbot.$name.plist"
 done
-echo "Listo. Dashboard: http://localhost:8501  ·  Registro: $DIR/data/bot.log"
+echo "Listo. Dashboard: http://localhost:8501  ·  API app: puerto 8600  ·  Registro: $DIR/data/bot.log"

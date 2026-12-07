@@ -125,7 +125,21 @@ class Engine:
                     f"{fill.price:,.2f} (≈{fill.qty * fill.price:,.0f} USD){stop}", notify=True)
 
     # ---------------------------------------------------------------- ciclo
+    def _apply_overrides(self) -> None:
+        """Ajustes de riesgo cambiados desde la app (ya validados por la API)."""
+        from dataclasses import replace
+
+        over = self.store.get("overrides") or {}
+        if not over:
+            return
+        new = replace(self.risk.limits, **{k: float(v) for k, v in over.items()
+                                           if hasattr(self.risk.limits, k)})
+        if new != self.risk.limits:
+            self.risk.limits = new
+            log.info("Ajustes de riesgo aplicados: %s", over)
+
     def step(self) -> None:
+        self._apply_overrides()
         now = self.clock()
         ticker = Ticker.from_ccxt(self.market.fetch_ticker(self.cfg.symbol))
         price = ticker.last

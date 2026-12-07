@@ -9,13 +9,15 @@ dependencies = ["pandas>=2.0", "numpy>=1.24"]
 exchange = ["ccxt>=4.0"]
 stocks = ["websockets>=12"]
 dashboard = ["streamlit>=1.40", "plotly>=5.20"]
-dev = ["pytest>=7.0"]
+api = ["fastapi>=0.110", "uvicorn>=0.29"]
+dev = ["pytest>=7.0", "httpx>=0.27"]
 
 [project.scripts]
 tradingbot-backtest = "tradingbot.cli:main"
 tradingbot-live = "tradingbot.live:main"
 tradingbot-run = "tradingbot.run:main"
 tradingbot-demo = "tradingbot.demo:main"
+tradingbot-api = "tradingbot.api:main"
 
 [build-system]
 requires = ["setuptools>=61"]

@@ -5,6 +5,9 @@ ccxt>=4.0
 # Dashboard
 streamlit>=1.40
 plotly>=5.20
+# API para la app del iPhone
+fastapi>=0.110
+uvicorn>=0.29
 # Acciones/ETFs en tiempo real con Alpaca (opcional)
 websockets>=12
 # Desarrollo

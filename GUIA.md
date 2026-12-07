@@ -146,6 +146,44 @@ Telegram no llega y el dashboard muestra un aviso de "sin señales de vida".
 
 ---
 
+## Paso 5c. Usar la app fuera de casa (Supabase)
+
+En casa la app habla directo con la Mac mini. Fuera de casa usa Supabase como buzón: la Mac
+sube cada 30 s una copia de lo que ves en la app y recoge las órdenes que dejes (pausar,
+reanudar, ajustes). La Mac no abre ningún puerto a internet.
+
+1. En [supabase.com](https://supabase.com) crea un proyecto nuevo, por ejemplo `bot-btc`,
+   región *East US*.
+2. **SQL Editor** → pega el contenido de `supabase/migrations/0001_bot.sql` → **Run**.
+3. **Authentication → Sign In / Providers** → desactiva *Allow new users to sign up*
+   (así nadie más puede crearse una cuenta).
+4. **Project Settings → API Keys**: copia la URL del proyecto, la clave *publishable* (o *anon*)
+   y la *secret* (o *service_role*). Pégalas en el `.env` de la Mac (nunca en un chat):
+   ```
+   SUPABASE_URL=https://xxxx.supabase.co
+   SUPABASE_ANON_KEY=sb_publishable_...
+   SUPABASE_SERVICE_ROLE_KEY=sb_secret_...
+   SUPABASE_OWNER_EMAIL=tu@correo.com
+   ```
+5. En la Mac, dentro de la carpeta del bot:
+   ```bash
+   .venv/bin/pip install -e ".[exchange,dashboard,api]"
+   .venv/bin/tradingbot-sync --create-user   # te pide una contraseña para la app
+   .venv/bin/tradingbot-sync --once          # prueba: debe decir "Sincronizado"
+   ./scripts/macos/install.sh                # añade el servicio com.tradingbot.sync
+   ./scripts/macos/build-ios.sh <ID-del-iPhone>
+   ```
+6. En la app: **Ajustes → Cambiar conexión → Por internet** → tu correo y contraseña.
+
+La app elige sola: si estás en el Wi-Fi de casa va directo a la Mac (instantáneo); si no, por
+Supabase (los datos tienen hasta 30 s de retraso y una orden tarda unos segundos en aplicarse).
+Las órdenes que la Mac no recoja en 10 minutos caducan solas. Registro del puente:
+`data/sync.log`.
+
+Qué puede y qué no puede hacer alguien con tu contraseña de la app: lo mismo que la app
+(pausar, reanudar, cambiar el riesgo dentro de los límites). Nunca pasar a dinero real, ver tus
+claves de Kraken ni mover fondos: eso no existe en Supabase.
+
 ## Paso 6. Dinero real (solo tras 1-3 meses en papel)
 
 Pasa a este paso solo si:

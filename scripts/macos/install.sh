@@ -23,7 +23,7 @@ fi
 (cd "$DIR" && "$DIR/.venv/bin/tradingbot-api" --show-token >/dev/null)
 
 SERVICES=(bot dashboard api)
-# Puente con Supabase solo si está configurado en .env (GUIA.md, paso 6)
+# Puente con Supabase solo si está configurado en .env (GUIA.md, paso 5c)
 if grep -q '^SUPABASE_SERVICE_ROLE_KEY=.' "$DIR/.env"; then SERVICES+=(sync); else rm -f "$AGENTS/com.tradingbot.sync.plist"; fi
 for name in $SERVICES; do
   sed "s|__DIR__|$DIR|g" "$DIR/scripts/macos/com.tradingbot.$name.plist" > "$AGENTS/com.tradingbot.$name.plist"

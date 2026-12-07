@@ -11,7 +11,7 @@ La Mac mini no abre ningún puerto: este proceso SALE hacia Supabase para
 Necesita en .env (solo en la Mac, nunca en Git ni en la app):
 
   SUPABASE_URL=https://xxxx.supabase.co
-  SUPABASE_SERVICE_ROLE_KEY=...      # clave secreta del proyecto
+  SUPABASE_SERVICE_ROLE_KEY=...      # clave secreta (sb_secret_... o service_role)
   SUPABASE_OWNER_EMAIL=tu@correo     # el usuario con el que entras en la app
 
 Uso:
@@ -63,8 +63,9 @@ class Supabase:
         self._ctx = ssl.create_default_context(cafile=cafile) if cafile else None
 
     def request(self, method: str, path: str, body=None, prefer: str | None = None):
-        headers = {"apikey": self.key, "Authorization": f"Bearer {self.key}",
-                   "Accept": "application/json"}
+        headers = {"apikey": self.key, "Accept": "application/json"}
+        if not self.key.startswith("sb_"):  # claves antiguas (JWT service_role)
+            headers["Authorization"] = f"Bearer {self.key}"
         data = None
         if body is not None:
             data = json.dumps(body, allow_nan=False, default=str).encode()
@@ -214,7 +215,7 @@ def client_from_env() -> Supabase:
     url = os.environ.get("SUPABASE_URL", "").strip()
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not url or not key:
-        raise SystemExit("Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env (GUIA.md, paso 6).")
+        raise SystemExit("Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env (GUIA.md, paso 5c).")
     return Supabase(url, key)
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator
 
 import pandas as pd
@@ -33,7 +34,11 @@ class CcxtFeed:
         self.symbol = symbol
         self.book_depth = book_depth
         self.max_backoff = max_backoff
-        self.exchange = getattr(ccxtpro, exchange)({"enableRateLimit": True})
+        params = {"enableRateLimit": True}
+        proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+        if proxy:  # ccxt ignora el proxy del sistema si no se le indica
+            params.update(aiohttp_trust_env=True, wssProxy=proxy)
+        self.exchange = getattr(ccxtpro, exchange)(params)
         self._queue: asyncio.Queue[Trade | Quote] = asyncio.Queue(maxsize=10_000)
         self._tasks: list[asyncio.Task] = []
 

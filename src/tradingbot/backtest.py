@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from .risk import RiskLimits, RiskManager
@@ -72,6 +73,15 @@ class BacktestResult:
         )
 
 
+def annualized_volatility(close: pd.Series, days: int = 30) -> pd.Series:
+    """Volatilidad anualizada de los últimos `days` días (cripto: 365 días/año)."""
+    step = pd.Series(close.index).diff().median()
+    per_day = max(1, round(pd.Timedelta(days=1) / step)) if pd.notna(step) else 1
+    rets = np.log(close).diff()
+    return rets.rolling(days * per_day, min_periods=max(2, days * per_day // 2)).std() \
+        * np.sqrt(365 * per_day)
+
+
 def run_backtest(
     df: pd.DataFrame,
     strategy: Strategy,
@@ -84,6 +94,7 @@ def run_backtest(
 
     target = strategy.target_position(df).reindex(df.index).fillna(0).astype(int)
     risk = RiskManager(limits)
+    vol = annualized_volatility(df["close"])
 
     cash = initial_capital
     qty = 0.0
@@ -94,12 +105,13 @@ def run_backtest(
     equity_curve: list[float] = []
     position_curve: list[float] = []
     pending: int | None = None  # objetivo decidido en la vela anterior
+    prev_vol: float | None = None  # volatilidad conocida al cierre anterior
 
-    def buy(time: pd.Timestamp, ref_price: float) -> None:
+    def buy(time: pd.Timestamp, ref_price: float, vol_now: float | None) -> None:
         nonlocal cash, qty, trade
         price = ref_price * (1 + costs.slippage_pct)
-        equity_now = cash
-        size = min(risk.position_size(equity_now, price), cash / (price * (1 + costs.fee_pct)))
+        size = min(risk.position_size(cash, price, vol_now),
+                   cash / (price * (1 + costs.fee_pct)))
         if size <= 0:
             return
         fee = size * price * costs.fee_pct
@@ -129,7 +141,7 @@ def run_backtest(
         if pending is not None:
             if pending == 1 and qty == 0 and not wait_for_reset:
                 if risk.can_open(cash):
-                    buy(time, o)
+                    buy(time, o, prev_vol)
             elif pending == 0 and qty > 0 and risk.can_close():
                 sell(time, o, "signal")
 
@@ -143,6 +155,8 @@ def run_backtest(
         equity_curve.append(cash + qty * c)
         position_curve.append(qty)
         pending = int(target.loc[time])
+        v = vol.loc[time]
+        prev_vol = None if pd.isna(v) else float(v)
         if pending == 0:
             wait_for_reset = False
 

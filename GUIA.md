@@ -1,0 +1,201 @@
+# Guía paso a paso
+
+Esta guía es para usar el bot sin saber programar. Ve en orden: no saltes al
+dinero real (paso 6) sin haber pasado por los anteriores.
+
+**Resumen del bot:** opera solo BTC/USD en Kraken, sin apalancamiento. Compra
+cuando el precio está claramente por encima de su media de unos 50 días y vende
+cuando cae por debajo. Hace pocas operaciones al año. El porqué está en
+[research/INFORME.md](research/INFORME.md).
+
+---
+
+## Paso 1. Preparar tu computadora (una sola vez)
+
+En Mac:
+
+1. Instala Python 3.12 desde https://www.python.org/downloads/ (botón amarillo).
+2. Abre la app **Terminal** (Cmd + espacio, escribe "Terminal").
+3. Descarga el proyecto. Si tienes `git`:
+   ```bash
+   git clone https://github.com/maker-developer/trading-bot-.git
+   cd trading-bot-
+   ```
+   Si no, en GitHub pulsa **Code → Download ZIP**, descomprímelo y en Terminal
+   escribe `cd ` (con espacio), arrastra la carpeta a la ventana y pulsa Enter.
+4. Instala el bot:
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -e ".[exchange,dashboard,dev]"
+   cp .env.example .env
+   ```
+5. Comprueba que todo está bien (debe decir "passed"):
+   ```bash
+   pytest -q
+   ```
+
+Cada vez que abras una Terminal nueva, entra en la carpeta y ejecuta
+`source .venv/bin/activate` antes de usar los comandos.
+
+---
+
+## Paso 2. Ver la demo (5 minutos)
+
+La demo pasa los últimos 2 años de BTC por el mismo motor del bot, para que
+veas cómo se comporta sin esperar meses:
+
+```bash
+tradingbot-demo
+BOT_DB_PATH=data/demo.sqlite streamlit run dashboard/app.py
+```
+
+Se abrirá el navegador con el dashboard. Para cerrarlo, pulsa Ctrl + C en la Terminal.
+
+---
+
+## Paso 3. Bot en modo papel (sin dinero, con precios reales)
+
+```bash
+tradingbot-run --once      # un ciclo de prueba: muestra precio, señal y capital
+tradingbot-run             # se queda funcionando (Ctrl + C para parar)
+```
+
+En otra Terminal (con `source .venv/bin/activate`) abre el dashboard:
+
+```bash
+streamlit run dashboard/app.py
+```
+
+En la computadora solo funciona mientras esté encendida. Para 24/7 usa el paso 5.
+
+**Es normal que pase días o semanas sin operar.** La estrategia espera
+tendencias claras.
+
+---
+
+## Paso 4. Alertas en tu teléfono con Telegram (opcional, recomendado)
+
+1. En Telegram busca **@BotFather**, envía `/newbot` y sigue las instrucciones.
+   Al final te da un **token** (algo como `123456:ABC-...`).
+2. Busca tu bot nuevo por su nombre y envíale "hola".
+3. En el navegador abre `https://api.telegram.org/bot<TOKEN>/getUpdates`
+   (cambia `<TOKEN>` por el tuyo) y copia el número que aparece en `"chat":{"id":`.
+4. En el archivo `.env` rellena:
+   ```
+   TELEGRAM_BOT_TOKEN=tu-token
+   TELEGRAM_CHAT_ID=tu-numero
+   ```
+5. Reinicia el bot. Recibirás un aviso al arrancar, en cada operación, en
+   cada bloqueo de riesgo, si hay errores y un resumen cada mañana.
+
+Comandos que puedes enviarle al bot: `/estado`, `/pausa` (no abre posiciones
+nuevas; las ventas y stops siguen activos), `/reanudar`. Solo responde a tu chat.
+
+---
+
+## Paso 5. Funcionar 24/7 en un servidor (VPS)
+
+Un VPS es una computadora en la nube siempre encendida. Para este bot basta el
+plan más pequeño (unos 4-6 USD al mes): Hetzner (ubicación Ashburn, EE. UU.),
+DigitalOcean o AWS Lightsail. Elige **Ubuntu 24.04**.
+
+En el servidor (conectado por SSH):
+
+```bash
+curl -fsSL https://get.docker.com | sh
+git clone https://github.com/maker-developer/trading-bot-.git
+cd trading-bot-
+cp .env.example .env
+nano .env                  # edita (Ctrl + O para guardar, Ctrl + X para salir)
+docker compose up -d --build
+```
+
+Se reinicia solo si el servidor se reinicia o si el bot falla.
+
+- Ver qué hace: `docker compose logs -f bot`
+- Parar: `docker compose down`
+- Actualizar a una versión nueva: `git pull && docker compose up -d --build`
+- Comandos del bot: `docker compose exec bot tradingbot-run --status`
+
+**Dashboard desde tu computadora** (por seguridad solo escucha dentro del servidor):
+
+```bash
+ssh -L 8501:localhost:8501 usuario@IP-del-servidor
+```
+
+y abre http://localhost:8501 en tu navegador.
+
+**Monitoreo (opcional):** si el bot deja de funcionar, el resumen diario de
+Telegram no llega y el dashboard muestra un aviso de "sin señales de vida".
+
+---
+
+## Paso 6. Dinero real (solo tras 1-3 meses en papel)
+
+Pasa a este paso solo si:
+
+- [ ] El bot lleva semanas en papel sin errores.
+- [ ] Entiendes por qué compró y vendió cada vez.
+- [ ] Vas a usar dinero que puedes perder entero.
+
+1. Crea una cuenta en **Kraken** (kraken.com), verifica tu identidad y deposita USD.
+2. Ve a **Settings → API → Create API key** y marca SOLO:
+   - Query Funds
+   - Query Open Orders & Trades
+   - Query Closed Orders & Trades
+   - Create & Modify Orders
+   - Cancel/Close Orders
+
+   **NO marques "Withdraw Funds"** ni nada de transferencias. Así, aunque
+   alguien robara la clave, no podría sacar tu dinero.
+3. En la misma pantalla restringe la clave a la **IP de tu servidor**.
+4. En `.env` del servidor:
+   ```
+   BOT_MODE=live
+   EXCHANGE_API_KEY=...
+   EXCHANGE_API_SECRET=...
+   BOT_MAX_LIVE_CAPITAL=500     # empieza con poco: el bot nunca usará más que esto
+   BOT_LIVE_CONFIRM=si-dinero-real
+   ```
+5. Borra la simulación anterior para que el dashboard no mezcle datos:
+   `mv data/bot.sqlite data/bot-papel.sqlite` (y los archivos `-wal` y `-shm`).
+6. `docker compose up -d --build`. El aviso de Telegram dirá `[REAL]`.
+
+El bot intenta primero órdenes límite (comisión maker, 0,40 %) y, si no se
+llenan en unos minutos, completa a mercado (taker, 0,80 %). Los stops de
+emergencia van directos a mercado.
+
+---
+
+## Comandos útiles
+
+| Comando | Qué hace |
+|---|---|
+| `tradingbot-run --status` | Estado guardado: precio, señal, capital |
+| `tradingbot-run --pause` / `--resume` | Pausar o reanudar compras nuevas |
+| `tradingbot-run --reset-halt` | Reactivar tras una parada por caída máxima |
+| `tradingbot-run --reset-paper` | Borrar la simulación y empezar de cero |
+| `tradingbot-backtest --csv data/BTCUSDT_1h.csv --strategy sma_trend` | Backtest |
+| `tradingbot-live --exchange kraken` | Monitor de mercado en tiempo real |
+
+## Protecciones automáticas
+
+| Protección | Valor | Qué pasa |
+|---|---|---|
+| Stop de emergencia | 15 % | Vende si BTC cae 15 % desde la compra |
+| Pérdida diaria | 10 % | No compra más ese día |
+| Órdenes por día | 4 | No abre más posiciones ese día |
+| Caída máxima | 50 % | Vende todo y se detiene hasta que tú lo reactives |
+| Volatilidad | 50 % anual | Compra menos cuando BTC está muy agitado |
+| Tope de capital (real) | el que elijas | Nunca usa más que esa cantidad |
+
+Todo se cambia en `.env`.
+
+## Qué esperar
+
+- No hay ganancias garantizadas. En 2023-2026, simplemente mantener BTC ganó
+  más que el bot; el bot perdió menos en las caídas. Detalle en el informe.
+- Caídas del 30-40 % del capital del bot son posibles.
+- Guarda el historial (está en `data/bot.sqlite`, tabla de operaciones en el
+  dashboard) para tus impuestos: cada venta de cripto es un evento imponible.

@@ -17,6 +17,9 @@ class RiskLimits:
     max_daily_loss_pct: float = 0.03   # pérdida diaria que bloquea nuevas entradas
     max_orders_per_day: int = 10
     stop_loss_pct: float | None = 0.05  # cierre forzado si la posición pierde esto
+    # Volatilidad anual objetivo: si el mercado está muy agitado, la posición se
+    # reduce para que el riesgo sea parecido en cualquier época. None = desactivado.
+    target_vol_annual: float | None = None
 
 
 @dataclass
@@ -51,9 +54,15 @@ class RiskManager:
         # Cerrar siempre está permitido: reduce el riesgo.
         return True
 
-    def position_size(self, equity: float, price: float) -> float:
-        """Cantidad del activo a comprar respetando el tamaño máximo."""
-        return (equity * self.limits.max_position_pct) / price
+    def position_size(self, equity: float, price: float,
+                      realized_vol_annual: float | None = None) -> float:
+        """Cantidad del activo a comprar respetando el tamaño máximo y, si está
+        configurado, el objetivo de volatilidad."""
+        frac = self.limits.max_position_pct
+        tv = self.limits.target_vol_annual
+        if tv is not None and realized_vol_annual and realized_vol_annual > 0:
+            frac = min(frac, tv / realized_vol_annual)
+        return (equity * frac) / price
 
     def stop_hit(self, entry_price: float, low_price: float) -> bool:
         sl = self.limits.stop_loss_pct

@@ -1,141 +1,94 @@
 # trading-bot
 
-Bot de trading de aprendizaje y portafolio. Un solo activo líquido en spot
-(por ejemplo BTC/USD o SPY), sin apalancamiento. Usuario en Miami (EE. UU.). **No hay ganancias garantizadas**:
-sin una ventaja real, las comisiones y el slippage producen pérdidas.
+Bot de trading 24/7 para **BTC/USD en Kraken** (spot, sin apalancamiento),
+pensado para un usuario en EE. UU. Incluye investigación, modo papel, capa de
+riesgo, alertas por Telegram, dashboard y despliegue con Docker.
 
-## Estado
+> No hay ganancias garantizadas. Lee [research/INFORME.md](research/INFORME.md)
+> antes de usar dinero real.
 
-- Fase 1: **backtester simple** sobre datos históricos.
-- Fase 2 (en curso): **datos en tiempo real** por WebSocket, velas en vivo,
-  estado del mercado y señales en modo papel.
+**👉 Para usarlo: [GUIA.md](GUIA.md)** (paso a paso, sin necesidad de programar).
 
-Aún no se envían órdenes reales.
+## Qué hace
 
-## Fuentes de datos (EE. UU.)
+- Cada minuto lee el precio de Kraken. Cuando se cierra una vela de 4 horas,
+  decide: **comprado** si el precio está más de un 2 % por encima de su media de
+  unos 50 días, **fuera** si está más de un 2 % por debajo.
+- Antes de cada compra pasa por la **capa de riesgo**: tamaño según volatilidad,
+  pérdida diaria máxima, límite de órdenes, stop de emergencia y parada total por
+  caída máxima.
+- Modo **papel** (por defecto, sin dinero, con precios reales) y modo **real**
+  (bloqueado hasta que lo confirmes explícitamente).
+- Guarda todo en SQLite y retoma su estado si se reinicia.
+- Avisos y comandos por **Telegram**; **dashboard** web con Streamlit.
 
-| Mercado | Proveedor | Coste | Claves | Notas |
-|---|---|---|---|---|
-| Cripto | Coinbase (por defecto) | Gratis | No para datos | Exchange regulado en EE. UU.; disponible en Florida |
-| Cripto | Kraken | Gratis | No para datos | Buena liquidez en USD |
-| Cripto | Binance.US | Gratis | No para datos | Binance.com **no** acepta residentes de EE. UU. |
-| Acciones/ETFs | Alpaca, feed IEX | Gratis | Sí (cuenta gratuita) | Incluye paper trading; IEX es solo una bolsa |
-| Acciones/ETFs | Alpaca, feed SIP | De pago | Sí | Todas las bolsas de EE. UU. |
+## Por qué esta estrategia
 
-Las fuentes de cripto usan `ccxt`, así que cambiar de exchange es un parámetro.
-Alpaca usa su WebSocket de datos directamente. Todas producen los mismos
-eventos (`Trade` y `Quote`), de modo que el resto del bot no depende del proveedor.
+Las comisiones en EE. UU. son altas (Kraken 0,40-0,80 %, Coinbase 0,50-0,90 % por
+operación), así que solo sobreviven estrategias que operan poco. Se probaron 140
+combinaciones sobre 9 años de BTC, eligiendo con 2017-2022 y comprobando con
+2023-2026. Seguir la tendencia con una media de ~50 días fue lo más robusto.
+Reduce las caídas fuertes, pero en mercados muy alcistas gana menos que
+simplemente mantener BTC. Detalles: [research/INFORME.md](research/INFORME.md).
 
-## Arquitectura (objetivo)
+## Arquitectura
 
 ```
-datos ──► estado del mercado ──► estrategia ──► CAPA DE RIESGO ──► ejecución
-                 ▲                                    ▲
-                 │                                    │
-        IA (contexto periódico,             límites fijos del servidor:
-        salida estructurada, nunca          pérdida diaria, tamaño de
-        opera directamente)                 posición, nº de órdenes, stop
+Kraken ──► velas 4h + precio ──► estrategia ──► CAPA DE RIESGO ──► broker (papel / real)
+                                                     │
+                     SQLite (estado, operaciones, capital, eventos)
+                         │                              │
+                   dashboard Streamlit            alertas Telegram
 ```
 
-- **Motor determinista**: indicadores, reglas, órdenes. Sin IA en el camino crítico.
-- **Capa de riesgo**: la última palabra antes de cualquier orden. Nada se la salta.
-- **IA**: resume contexto o clasifica el régimen de mercado. La capa de riesgo valida lo que devuelve.
-- **Después**: alertas por Telegram, dashboard en Streamlit, despliegue en Docker y un VPS.
+Sin IA en el camino de las órdenes: todo es código determinista y probado.
 
 ## Estructura
 
 ```
 src/tradingbot/
-  data.py        CSV, descarga pública con ccxt, datos sintéticos
-  feeds/         tiempo real: cripto (ccxt), Alpaca, reproducción de CSV
-  candles.py     arma velas OHLCV a partir de trades en vivo
-  market_state.py spread, desbalance del libro, flujo, volatilidad, tendencia
-  live.py        monitor en vivo con señales en modo papel
-  indicators.py  SMA, EMA, RSI, ATR, volatilidad
-  strategy.py    buy & hold (referencia), cruce de medias, RSI
-  risk.py        límites de riesgo y gestor
-  backtest.py    simulación vela a vela con comisiones, slippage y stop
-  metrics.py     retorno, CAGR, drawdown, Sharpe, win rate, exposición
-  cli.py         línea de comandos
-tests/           pruebas del motor y de la capa de riesgo
+  engine.py       motor 24/7: ciclo, decisiones, protecciones
+  risk.py         capa de riesgo
+  strategy.py     estrategias (sma_trend es la elegida)
+  brokers.py      ejecución simulada (papel) y real (Kraken vía ccxt)
+  store.py        persistencia SQLite
+  notifier.py     Telegram: avisos y comandos
+  config.py       configuración desde .env
+  run.py          comando tradingbot-run
+  demo.py         demo con datos históricos
+  backtest.py     backtester vela a vela con comisiones y slippage
+  metrics.py      métricas
+  data.py         datos: archivo histórico, ccxt, CSV
+  feeds/, live.py monitor en tiempo real por WebSocket (Kraken, Coinbase, Alpaca)
+  candles.py, market_state.py, indicators.py
+dashboard/app.py  dashboard
+research/         investigación y resultados
+tests/            pruebas (pytest)
+Dockerfile, docker-compose.yml
 ```
 
-## Uso
+## Comandos
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,exchange,stocks]"
-
-# Datos sintéticos (sin internet)
-tradingbot-backtest --synthetic
-
-# Descargar velas públicas de BTC/USD y probar todas las estrategias
-tradingbot-backtest --download BTC/USD --timeframe 1h --since 2023-01-01
-
-# Reutilizar el CSV descargado
-tradingbot-backtest --csv data/BTC_USD_1h.csv --strategy sma_cross --trades-out trades.csv
-
-# Tiempo real: cripto (sin claves)
-tradingbot-live --exchange coinbase --symbol BTC/USD --timeframe 1m --bars-out data/live_btc.csv
-tradingbot-live --exchange kraken --symbol ETH/USD
-
-# Tiempo real: acciones/ETFs (rellena ALPACA_API_KEY y ALPACA_API_SECRET en .env)
-tradingbot-live --source alpaca --symbol SPY --timeframe 1m
-
-# Ensayo sin internet: reproduce un CSV como si fuera en vivo
-tradingbot-live --replay data/BTC_USD_1h.csv
-
-pytest
-```
-
-Opciones de riesgo y costes: `--fee`, `--slippage`, `--max-position`,
-`--max-daily-loss`, `--stop-loss` (0 lo desactiva). Ver `tradingbot-backtest -h`.
-
-El monitor en vivo imprime cada pocos segundos una línea como:
-
-```
-14:32:05 precio 97,412.50 | spread 0.8 bp | libro +0.21 | flujo -0.10 | vol 0.045 % | tendencia alcista | velas 201
-```
-
-- **spread**: diferencia entre la mejor compra y la mejor venta, en puntos básicos.
-- **libro**: desbalance de los 10 primeros niveles (-1 vendedores, +1 compradores).
-- **flujo**: balance de los trades recientes según quién cruzó el spread.
-- **vol**: desviación de los retornos por vela.
-- Al iniciar precarga 200 velas recientes para que los indicadores estén listos.
-- Si se cae la conexión, reconecta con espera exponencial.
-
-## Reglas del backtester
-
-- La señal se calcula al cierre de una vela y se ejecuta en la apertura de la siguiente (sin mirar al futuro).
-- Cada operación paga comisión (0,1 % por defecto) y slippage (0,05 %).
-- Si el precio abre por debajo del stop, se sale a la apertura, no al precio del stop.
-- Tras un stop, no se vuelve a entrar hasta que la estrategia salga y vuelva a dar señal.
-- La pérdida diaria máxima bloquea nuevas entradas; cerrar siempre está permitido.
-- Toda estrategia se compara contra buy & hold.
-
-Desconfía de un backtest muy bueno: suele estar sobreajustado. En datos
-sintéticos (paseo aleatorio) no existe ventaja, así que cualquier estrategia
-que "gane" ahí de forma consistente indica un error.
+| Comando | Para qué |
+|---|---|
+| `tradingbot-run` | Bot 24/7 (ver `--help`: `--once`, `--status`, `--pause`...) |
+| `tradingbot-demo` | Pasa 2 años de historia por el motor para ver el dashboard |
+| `streamlit run dashboard/app.py` | Dashboard |
+| `tradingbot-backtest` | Backtests |
+| `tradingbot-live` | Monitor de mercado en tiempo real |
+| `docker compose up -d --build` | Todo en un servidor |
 
 ## Seguridad
 
-- Claves de API **sin permiso de retiro** y restringidas por IP.
-- Secretos en `.env` (ver `.env.example`), nunca en Git.
-- Operar solo con capital que se esté dispuesto a perder.
-- En Alpaca, empezar siempre con las claves de la cuenta paper.
+- Claves de API **sin permiso de retiro** y restringidas a la IP del servidor.
+- Secretos solo en `.env`, que Git ignora.
+- Modo real bloqueado salvo `BOT_LIVE_CONFIRM=si-dinero-real` y con tope de capital.
+- El dashboard solo escucha en el servidor; se accede por túnel SSH.
 
-## Notas para EE. UU. (no es asesoría fiscal)
+## Desarrollo
 
-- Florida no tiene impuesto estatal sobre la renta; las ganancias pagan impuesto federal.
-- Cada venta de cripto es un evento imponible. Guardar el historial de operaciones (el bot lo exporta en CSV) facilita la declaración.
-- En acciones, operar muchas veces al día con cuenta de margen puede activar reglas de *pattern day trading*; conviene revisar las reglas vigentes del bróker.
-
-## Próximos pasos
-
-1. Descargar datos reales y comparar estrategias con varios periodos (in-sample / out-of-sample).
-2. Paper trading en vivo: simular ejecuciones con el libro real y la capa de riesgo (Alpaca ya ofrece cuenta paper).
-3. Filtros de riesgo con el estado del mercado (no entrar si el spread o la volatilidad se disparan).
-4. Alertas por Telegram y dashboard en Streamlit.
-5. Persistencia en SQLite, Docker y despliegue en un VPS.
-
-Pendiente de decidir: si la meta es ingreso o aprendizaje/portafolio, y si empezar con cripto o con ETFs.
+```bash
+pip install -e ".[exchange,dashboard,dev]"
+pytest
+PYTHONPATH=src python research/strategy_research.py data/BTCUSDT_1h.csv
+```

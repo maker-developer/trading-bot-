@@ -1,0 +1,7 @@
+.git
+.env
+data/
+research/resultados.*
+**/__pycache__
+.pytest_cache
+.venv

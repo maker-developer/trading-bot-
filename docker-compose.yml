@@ -1,0 +1,21 @@
+# Bot 24/7 + dashboard. Uso:  docker compose up -d --build
+services:
+  bot:
+    build: .
+    command: tradingbot-run
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    command: streamlit run dashboard/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    env_file: .env
+    volumes:
+      - ./data:/app/data  # SQLite en modo WAL necesita escribir el índice compartido
+    # Solo accesible desde el propio servidor. Desde tu computadora, usa un
+    # túnel SSH:  ssh -L 8501:localhost:8501 usuario@tu-servidor
+    ports:
+      - "127.0.0.1:8501:8501"
+    restart: unless-stopped

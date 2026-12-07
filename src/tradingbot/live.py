@@ -5,7 +5,7 @@ y muestra la señal que daría la estrategia. NO envía órdenes: eso llegará c
 el paper trading y siempre pasando por la capa de riesgo.
 
 Ejemplos:
-  tradingbot-live --source crypto --exchange coinbase --symbol BTC/USD --timeframe 1m
+  tradingbot-live --exchange kraken --symbol BTC/USD --timeframe 1m
   tradingbot-live --source alpaca --symbol SPY --timeframe 1m     # necesita claves
   tradingbot-live --replay data/BTC_USD_1h.csv                       # sin internet
 """
@@ -38,7 +38,12 @@ def load_dotenv(path: str = ".env") -> None:
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+            value = value.strip()
+            if value[:1] in ('"', "'"):
+                value = value[1:].split(value[0], 1)[0]  # valor entre comillas
+            else:
+                value = value.split(" #", 1)[0].strip()  # comentario al final de la línea
+            os.environ.setdefault(key.strip(), value)
 
 
 class BarWriter:
@@ -104,7 +109,7 @@ def main(argv: list[str] | None = None) -> None:
     src.add_argument("--source", choices=["crypto", "alpaca"], default="crypto")
     src.add_argument("--replay", metavar="CSV", help="Reproducir un CSV histórico")
     p.add_argument("--symbol", default=None, help="BTC/USD (cripto) o SPY (Alpaca)")
-    p.add_argument("--exchange", default="coinbase", help="coinbase, kraken o binanceus")
+    p.add_argument("--exchange", default="kraken", help="kraken, coinbase o binanceus")
     p.add_argument("--alpaca-feed", default="iex", choices=["iex", "sip"])
     p.add_argument("--timeframe", default="1m", help="1m, 5m, 15m, 1h...")
     p.add_argument("--strategy", default="sma_cross", choices=list(STRATEGIES))
@@ -137,9 +142,18 @@ def main(argv: list[str] | None = None) -> None:
         else:
             feed = make_feed("alpaca", args.symbol or "SPY", feed=args.alpaca_feed)
 
+    async def main_task():
+        task = run(feed, timeframe, args.strategy, args.print_every, args.bars_out,
+                   args.seconds, warmup)
+        if args.seconds is None:
+            return await task
+        try:  # corta aunque no lleguen datos
+            return await asyncio.wait_for(task, args.seconds + 15)
+        except asyncio.TimeoutError:
+            print("Sin datos dentro del tiempo indicado: revisa la conexión.")
+
     try:
-        asyncio.run(run(feed, timeframe, args.strategy, args.print_every,
-                        args.bars_out, args.seconds, warmup))
+        asyncio.run(main_task())
     except KeyboardInterrupt:
         print("\nDetenido.")
 

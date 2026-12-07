@@ -24,7 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--csv", help="CSV con timestamp,open,high,low,close,volume")
     src.add_argument("--synthetic", action="store_true", help="Usar datos sintéticos")
     src.add_argument("--download", metavar="SYMBOL", help="Descargar con ccxt, p. ej. BTC/USD")
-    p.add_argument("--exchange", default="coinbase", help="coinbase, kraken o binanceus (EE. UU.)")
+    p.add_argument("--exchange", default="kraken", help="kraken, coinbase o binanceus (EE. UU.)")
     p.add_argument("--timeframe", default="1h")
     p.add_argument("--since", default="2023-01-01")
     p.add_argument("--strategy", default="all", choices=["all", *STRATEGIES])

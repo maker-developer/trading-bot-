@@ -67,8 +67,48 @@ class RsiMeanReversion(Strategy):
         return target.ffill().fillna(0).astype(int)
 
 
+@dataclass
+class SmaTrend(Strategy):
+    """Comprado si el precio está sobre su media de N velas.
+
+    La banda (p. ej. 0.02 = 2 %) evita entrar y salir cada vez que el precio
+    roza la media: entra sobre media*(1+banda) y sale bajo media*(1-banda).
+    """
+
+    window: int = 100
+    band: float = 0.02
+    name: str = "sma_trend"
+
+    def target_position(self, df: pd.DataFrame) -> pd.Series:
+        m = ind.sma(df["close"], self.window)
+        target = pd.Series(pd.NA, index=df.index, dtype="Int64")
+        target[df["close"] > m * (1 + self.band)] = 1
+        target[df["close"] < m * (1 - self.band)] = 0
+        return target.ffill().fillna(0).astype(int)
+
+
+@dataclass
+class Donchian(Strategy):
+    """Ruptura de canal (estilo "tortugas"): entra al superar el máximo de
+    `entry` velas y sale al perder el mínimo de `exit` velas."""
+
+    entry: int = 50
+    exit: int = 20
+    name: str = "donchian"
+
+    def target_position(self, df: pd.DataFrame) -> pd.Series:
+        upper = df["high"].rolling(self.entry).max().shift()
+        lower = df["low"].rolling(self.exit).min().shift()
+        target = pd.Series(pd.NA, index=df.index, dtype="Int64")
+        target[df["close"] > upper] = 1
+        target[df["close"] < lower] = 0
+        return target.ffill().fillna(0).astype(int)
+
+
 STRATEGIES = {
     "buy_and_hold": BuyAndHold,
     "sma_cross": SmaCross,
     "rsi": RsiMeanReversion,
+    "sma_trend": SmaTrend,
+    "donchian": Donchian,
 }

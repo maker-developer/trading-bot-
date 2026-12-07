@@ -9,3 +9,6 @@ data/*.csv
 results/
 *.sqlite
 *.db
+*.sqlite-*
+data/*.log*
+research/__pycache__/

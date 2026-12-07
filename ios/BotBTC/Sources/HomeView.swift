@@ -7,32 +7,35 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     if let err = model.error { ErrorBanner(text: err) }
                     if let s = model.status {
                         banners(s)
-                        capitalCard(s)
-                        signalCard(s)
+                        hero(s)
+                        positionCard(s)
+                        labTeaser
                         marketCard(s)
+                        healthCard(s)
                         controls(s)
                     } else if model.loading {
                         ProgressView("Conectando con tu bot…").frame(maxWidth: .infinity).padding(.top, 80)
                     }
-                    Text("Actualizado \(Fmt.ago(model.lastUpdate)) · se refresca cada 30 s")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("Actualizado \(Fmt.ago(model.lastUpdate)) · cada 30 s · vía \(model.connectedVia)")
+                        .font(.caption).foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity)
                 }
                 .padding()
             }
+            .background(Color(.systemBackground))
             .refreshable { await model.refreshAll() }
             .navigationTitle("Bot BTC")
             .toolbar {
                 if let s = model.status {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Text(s.mode == "live" ? "REAL" : "PAPEL")
-                            .font(.caption.bold())
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(s.mode == "live" ? Color.red : Color.secondary.opacity(0.2), in: Capsule())
-                            .foregroundStyle(s.mode == "live" ? .white : .primary)
+                        Pill(text: s.mode == "live" ? "Real" : "Papel",
+                             color: s.mode == "live" ? Palette.down : .secondary,
+                             icon: s.mode == "live" ? "dollarsign.circle.fill" : "doc.text",
+                             filled: s.mode == "live")
                     }
                 }
             }
@@ -44,76 +47,153 @@ struct HomeView: View {
         }
     }
 
+    // MARK: Avisos
+
     @ViewBuilder private func banners(_ s: BotStatus) -> some View {
         if s.halted {
-            Banner(icon: "octagon.fill", color: .red,
-                   title: "Parado por caída máxima",
+            Banner(icon: "octagon.fill", color: Palette.down, title: "Parado por caída máxima",
                    text: "Vendió todo y no operará hasta que lo reactives.")
         }
         if s.paused {
-            Banner(icon: "pause.circle.fill", color: .orange, title: "En pausa",
+            Banner(icon: "pause.circle.fill", color: Palette.warn, title: "En pausa",
                    text: "No abrirá posiciones nuevas. Las ventas y el stop siguen activos.")
         }
         if s.isStale {
-            Banner(icon: "exclamationmark.triangle.fill", color: .yellow,
-                   title: "El bot no responde",
+            Banner(icon: "exclamationmark.triangle.fill", color: Palette.warn, title: "El bot no responde",
                    text: "Última señal de vida \(Fmt.ago(s.lastStepDate)). Revisa la Mac mini.")
         }
     }
 
-    private func capitalCard(_ s: BotStatus) -> some View {
-        Card {
-            Text("Capital").font(.subheadline).foregroundStyle(.secondary)
-            Text(Fmt.usd(s.equity))
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-                .monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
-            HStack(spacing: 6) {
-                Image(systemName: s.pnlPct >= 0 ? "arrow.up.right" : "arrow.down.right")
-                Text("\(Fmt.pct(s.pnlPct, decimals: 2)) desde el inicio")
+    // MARK: Capital
+
+    private func hero(_ s: BotStatus) -> some View {
+        Card(padding: 18) {
+            HStack {
+                Text("Capital del bot principal").font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                Text(s.symbol).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(s.pnlPct >= 0 ? .green : .red)
-            Divider().padding(.vertical, 4)
+            Text(Fmt.usd(s.equity))
+                .font(.system(size: 42, weight: .bold, design: .rounded))
+                .monospacedDigit().minimumScaleFactor(0.5).lineLimit(1)
+                .contentTransition(.numericText(value: s.equity))
+                .animation(.snappy, value: s.equity)
+            HStack(spacing: 12) {
+                ChangeLabel(pct: s.pnlPct)
+                Text("desde el inicio").font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                if let first = model.equity.first?.equity, let last = model.equity.last?.equity, first > 0 {
+                    ChangeLabel(pct: (last / first - 1) * 100, font: .caption.weight(.semibold))
+                    Text("\(model.equityDays) d").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if model.equity.count > 2 {
+                Sparkline(values: model.equity.map(\.equity), height: 64).padding(.top, 4)
+            }
+            Divider().padding(.vertical, 2)
             HStack {
                 Metric(title: "Efectivo", value: Fmt.usd(s.cash, decimals: 0))
                 Metric(title: "En BTC", value: Fmt.usd(s.btc * (s.price ?? 0), decimals: 0))
-                Metric(title: "Caída desde máx.", value: Fmt.pct(s.drawdownPct))
+                Metric(title: "Caída desde máx.", value: Fmt.pct(s.drawdownPct),
+                       tint: s.drawdownPct < -10 ? Palette.down : nil)
             }
         }
     }
 
-    private func signalCard(_ s: BotStatus) -> some View {
+    // MARK: Posición
+
+    private func positionCard(_ s: BotStatus) -> some View {
         Card {
-            HStack(alignment: .firstTextBaseline) {
-                Circle().fill(s.inPosition ? Color.green : Color.secondary).frame(width: 12, height: 12)
-                Text(s.inPosition ? "Comprado" : "Fuera, en efectivo").font(.title3.bold())
-                Spacer()
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: s.inPosition ? "arrow.up.forward.circle.fill" : "pause.circle.fill")
+                    .font(.title2).foregroundStyle(s.inPosition ? Palette.up : .secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(s.inPosition ? "Comprado" : "Fuera, en efectivo").font(.headline)
+                    Text(s.inPosition ? "El precio supera su media de ~50 días: mantiene BTC."
+                                      : "El precio está bajo o cerca de su media: espera en dólares.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
-            Text(s.inPosition
-                 ? "El precio está por encima de su media: el bot mantiene BTC."
-                 : "El precio está por debajo o cerca de su media: el bot espera en dólares.")
-                .font(.subheadline).foregroundStyle(.secondary)
             if let p = s.priceVsSmaPct {
                 BandGauge(value: p, band: s.bandPct).padding(.top, 6)
             }
             if s.inPosition, let entry = s.entryPrice {
                 let stop = entry * (1 - (s.settings["stop_loss_pct"] ?? 0.15))
-                Text("Compra a \(Fmt.usd(entry, decimals: 0)) · stop de emergencia \(Fmt.usd(stop, decimals: 0))")
-                    .font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    Metric(title: "Precio de compra", value: Fmt.usd(entry, decimals: 0))
+                    Metric(title: "Stop de emergencia", value: Fmt.usd(stop, decimals: 0), tint: Palette.down)
+                    if let price = s.price {
+                        Metric(title: "Resultado", value: Fmt.pct((price / entry - 1) * 100),
+                               tint: Palette.pnl(price - entry))
+                    }
+                }
+                .padding(.top, 4)
             }
         }
     }
 
+    // MARK: Laboratorio (resumen)
+
+    @ViewBuilder private var labTeaser: some View {
+        if let lab = model.lab, lab.available, let best = lab.strategies.first {
+            NavigationLink {
+                LabDetailView(strategyID: best.id)
+            } label: {
+                Card {
+                    HStack {
+                        Label("Laboratorio", systemImage: "flask.fill").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.tint)
+                        Spacer()
+                        Text("\(lab.strategies.count) estrategias en papel").font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Va primera").font(.caption).foregroundStyle(.secondary)
+                            Text(best.name).font(.headline).lineLimit(1)
+                        }
+                        Spacer()
+                        ChangeLabel(pct: best.pnlPct, font: .headline)
+                    }
+                    if best.spark.count > 2 { Sparkline(values: best.spark, height: 36) }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: Mercado
+
     private func marketCard(_ s: BotStatus) -> some View {
         Card {
-            Text("Mercado · \(s.symbol) en \(s.exchange.capitalized)").font(.subheadline).foregroundStyle(.secondary)
+            SectionTitle(title: "Mercado", trailing: "\(s.exchange.capitalized) · velas \(s.timeframe)")
             HStack {
                 Metric(title: "Precio", value: Fmt.usd(s.price, decimals: 0))
-                Metric(title: "Media ~50 días", value: Fmt.usd(s.sma, decimals: 0))
+                Metric(title: "Media ~50 d", value: Fmt.usd(s.sma, decimals: 0))
                 Metric(title: "Volatilidad", value: Fmt.pct(s.volAnnualPct, sign: false, decimals: 0))
+                Metric(title: "Horquilla", value: s.spreadBps.map { String(format: "%.1f pb", $0) } ?? "—")
             }
         }
     }
+
+    // MARK: Salud
+
+    private func healthCard(_ s: BotStatus) -> some View {
+        Card {
+            SectionTitle(title: "Estado del sistema")
+            if let h = s.health {
+                StatusDot(ok: h.botOk, title: "Bot principal", detail: Fmt.minutes(h.botAgeMin))
+                StatusDot(ok: h.labOk, title: "Laboratorio", detail: Fmt.minutes(h.labAgeMin))
+                StatusDot(ok: h.pushConfigured && h.pushDevices > 0, title: "Avisos al iPhone",
+                          detail: h.pushConfigured ? "\(h.pushDevices) iPhone" : "falta configurar")
+            } else {
+                StatusDot(ok: !s.isStale, title: "Bot principal", detail: Fmt.ago(s.lastStepDate))
+            }
+            StatusDot(ok: model.error == nil, title: "Conexión", detail: model.connectedVia)
+        }
+    }
+
+    // MARK: Controles
 
     private func controls(_ s: BotStatus) -> some View {
         VStack(spacing: 10) {
@@ -122,16 +202,19 @@ struct HomeView: View {
             } label: {
                 Label(s.paused ? "Reanudar compras" : "Pausar compras",
                       systemImage: s.paused ? "play.fill" : "pause.fill")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 48)
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.roundedRectangle(radius: 14))
             .sensoryFeedback(.success, trigger: s.paused)
             if s.halted {
                 Button(role: .destructive) { confirmReset = true } label: {
                     Label("Reactivar tras la parada", systemImage: "arrow.counterclockwise")
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 48)
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: 14))
             }
         }
     }
@@ -144,75 +227,33 @@ struct BandGauge: View {
 
     var body: some View {
         let range = max(abs(value) * 1.2, band * 4, 10)
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geo in
                 let w = geo.size.width
                 let x = { (v: Double) in (v + range) / (2 * range) * w }
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.secondary.opacity(0.15)).frame(height: 8)
-                    Rectangle().fill(Color.secondary.opacity(0.25))
+                    Capsule().fill(LinearGradient(colors: [Palette.down.opacity(0.35), Color.secondary.opacity(0.15),
+                                                           Palette.up.opacity(0.35)],
+                                                  startPoint: .leading, endPoint: .trailing))
+                        .frame(height: 8)
+                    Rectangle().fill(Color.secondary.opacity(0.35))
                         .frame(width: x(band) - x(-band), height: 8).offset(x: x(-band))
-                    Circle().fill(value > band ? Color.green : value < -band ? Color.accentColor : Color.orange)
-                        .frame(width: 16, height: 16)
-                        .offset(x: min(max(x(value) - 8, 0), w - 16))
+                    Circle().fill(value > band ? Palette.up : value < -band ? Palette.down : Palette.warn)
+                        .overlay(Circle().strokeBorder(.background, lineWidth: 2))
+                        .frame(width: 18, height: 18)
+                        .offset(x: min(max(x(value) - 9, 0), w - 18))
                 }
             }
-            .frame(height: 16)
+            .frame(height: 18)
             HStack {
                 Text("Vende < \(Fmt.pct(-band, decimals: 0))").font(.caption2)
                 Spacer()
-                Text("Precio \(Fmt.pct(value)) vs media").font(.caption.bold())
+                Text("Precio \(Fmt.pct(value)) vs media").font(.caption.bold()).monospacedDigit()
                 Spacer()
                 Text("Compra > \(Fmt.pct(band, decimals: 0))").font(.caption2)
             }
             .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Piezas comunes
-
-struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) { content }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-struct Metric: View {
-    let title: String, value: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct Banner: View {
-    let icon: String, color: Color, title: String, text: String
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(color).font(.title3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.bold())
-                Text(text).font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-struct ErrorBanner: View {
-    let text: String
-    var body: some View {
-        Banner(icon: "wifi.exclamationmark", color: .red, title: "Sin conexión", text: text)
     }
 }

@@ -189,7 +189,7 @@ def lab_payload(cfg: Config, strategy: str | None = None) -> dict:
             item = {
                 "id": sid, "name": spec.name, "summary": spec.summary, "risk": spec.risk,
                 "equity": eq, "start": st["start"], "pnl_pct": (eq / st["start"] - 1) * 100,
-                "change_24h_pct": (eq / ref - 1) * 100 if ref else 0.0,
+                "change_day_pct": (eq / ref - 1) * 100 if ref else 0.0,
                 "drawdown_pct": (eq / max(st["peak"], eq) - 1) * 100 if eq > 0 else -100.0,
                 "gross": gross / eq if eq > 0 else 0.0, "net": net / eq if eq > 0 else 0.0,
                 "halted": bool(st["halted"]), "started": st.get("started"),

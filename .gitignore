@@ -17,3 +17,7 @@ research/__pycache__/
 ios/**/*.xcodeproj/
 ios/**/Secrets.swift
 ios/**/build/
+
+# Claves privadas (avisos push de Apple, etc.): solo en la Mac
+secrets/
+*.p8

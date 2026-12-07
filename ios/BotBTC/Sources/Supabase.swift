@@ -152,6 +152,10 @@ final class SupabaseClient {
     func trades() async throws -> [Trade] { try await snapshot("trades", as: TradesResponse.self).trades }
     func events() async throws -> [BotEvent] { try await snapshot("events", as: EventsResponse.self).events }
     func settings() async throws -> SettingsResponse { try await snapshot("settings", as: SettingsResponse.self) }
+    func lab() async throws -> LabResponse { try await snapshot("lab", as: LabResponse.self) }
+    func labDetail(_ id: String) async throws -> LabStrategy {
+        try await snapshot("lab_\(id)", as: LabStrategy.self)
+    }
 
     // MARK: Órdenes
 
@@ -185,5 +189,9 @@ final class SupabaseClient {
     }
     func saveSettings(_ values: [String: Double]) async throws -> SettingsResponse {
         try decoder.decode(SettingsResponse.self, from: try await command("settings", payload: values))
+    }
+    func registerDevice(token: String, name: String) async throws -> DeviceResponse {
+        try decoder.decode(DeviceResponse.self,
+                           from: try await command("register_device", payload: ["token": token, "name": name]))
     }
 }

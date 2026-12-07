@@ -20,6 +20,8 @@
   <key>BotAPIToken</key><string>$(BOT_API_TOKEN)</string>
   <key>SupabaseURL</key><string>$(SUPABASE_URL)</string>
   <key>SupabaseAnonKey</key><string>$(SUPABASE_ANON_KEY)</string>
+  <key>NSFaceIDUsageDescription</key>
+  <string>Para que solo tú puedas abrir la app de tu bot.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Para conectarse con tu bot en la Mac mini de tu casa.</string>
   <!-- La conexión va por tu red de casa o por Tailscale (cifrada), sin HTTPS propio. -->

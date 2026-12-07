@@ -1,68 +1,75 @@
 import SwiftUI
 
-struct TradesView: View {
+/// Operaciones y registro de actividad del bot principal en una sola pestaña.
+struct ActivityView: View {
     @Environment(AppModel.self) private var model
+    @State private var section = 0
 
     var body: some View {
         NavigationStack {
             List {
-                if model.trades.isEmpty {
-                    Text("Todavía no hay operaciones. Con esta estrategia es normal: opera pocas veces al año.")
-                        .foregroundStyle(.secondary)
+                Picker("Sección", selection: $section) {
+                    Text("Operaciones").tag(0)
+                    Text("Actividad").tag(1)
                 }
-                ForEach(model.trades) { t in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: t.isBuy ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(t.isBuy ? .green : .red)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(t.isBuy ? "Compra" : "Venta").font(.headline)
-                                Spacer()
-                                Text(Fmt.usd(t.usd, decimals: 0)).font(.headline).monospacedDigit()
-                            }
-                            Text("\(Fmt.btc(t.qty)) a \(Fmt.usd(t.price, decimals: 0))")
-                                .font(.subheadline).monospacedDigit()
-                            Text("\(t.reasonText) · comisión \(Fmt.usd(t.fee))")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text(Fmt.date(t.date)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+
+                if section == 0 { trades } else { events }
             }
+            .listStyle(.insetGrouped)
             .refreshable { await model.refreshAll() }
-            .navigationTitle("Operaciones")
+            .navigationTitle(section == 0 ? "Operaciones" : "Actividad")
+            .sensoryFeedback(.selection, trigger: section)
         }
     }
-}
 
-struct EventsView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if model.events.isEmpty {
-                    Text("Sin actividad todavía.").foregroundStyle(.secondary)
-                }
-                ForEach(model.events) { e in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(label(e.level)).font(.caption.bold())
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(color(e.level).opacity(0.15), in: Capsule())
-                                .foregroundStyle(color(e.level))
-                            Spacer()
-                            Text(Fmt.date(e.date)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text(e.message).font(.subheadline)
+    @ViewBuilder private var trades: some View {
+        if model.trades.isEmpty {
+            Text("Todavía no hay operaciones. Con esta estrategia es normal: opera pocas veces al año.")
+                .foregroundStyle(.secondary)
+        }
+        ForEach(model.trades) { t in
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: t.isBuy ? "arrow.down.left.circle.fill" : "arrow.up.right.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(t.isBuy ? Palette.up : Palette.down)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(t.isBuy ? "Compra" : "Venta").font(.headline)
+                        Spacer()
+                        Text(Fmt.usd(t.usd, decimals: 0)).font(.headline).monospacedDigit()
                     }
-                    .padding(.vertical, 2)
+                    Text("\(Fmt.btc(t.qty)) a \(Fmt.usd(t.price, decimals: 0))")
+                        .font(.subheadline).monospacedDigit()
+                    HStack {
+                        Text(t.reasonText)
+                        Spacer()
+                        Text("comisión \(Fmt.usd(t.fee))")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    Text(Fmt.date(t.date)).font(.caption).foregroundStyle(.tertiary)
                 }
             }
-            .refreshable { await model.refreshAll() }
-            .navigationTitle("Actividad")
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder private var events: some View {
+        if model.events.isEmpty {
+            Text("Sin actividad todavía.").foregroundStyle(.secondary)
+        }
+        ForEach(model.events) { e in
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Pill(text: label(e.level), color: color(e.level))
+                    Spacer()
+                    Text(Fmt.date(e.date)).font(.caption).foregroundStyle(.secondary)
+                }
+                Text(e.message).font(.subheadline)
+            }
+            .padding(.vertical, 2)
         }
     }
 
@@ -73,8 +80,8 @@ struct EventsView: View {
     private func color(_ level: String) -> Color {
         switch level {
         case "operacion": return .blue
-        case "riesgo": return .orange
-        case "error": return .red
+        case "riesgo": return Palette.warn
+        case "error": return Palette.down
         case "app": return .purple
         default: return .secondary
         }

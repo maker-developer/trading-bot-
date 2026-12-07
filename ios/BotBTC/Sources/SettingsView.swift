@@ -22,6 +22,8 @@ struct SettingsView: View {
     @State private var values: [String: Double] = [:]
     @State private var saving = false
     @State private var saved = false
+    @AppStorage("lockEnabled") private var lockEnabled = false
+    @AppStorage("appearance") private var appearance = "dark"
 
     var body: some View {
         NavigationStack {
@@ -65,6 +67,30 @@ struct SettingsView: View {
                     Text("Los límites están fijados en el bot: la app no puede desactivar las protecciones ni pasar a dinero real.")
                 }
 
+                Section {
+                    LabeledContent("Estado", value: model.pushStatus)
+                    Button {
+                        Task { await model.enablePush() }
+                    } label: {
+                        Label(model.pushToken == nil ? "Activar avisos en este iPhone" : "Volver a registrar este iPhone",
+                              systemImage: "bell.badge")
+                    }
+                } header: {
+                    Text("Avisos")
+                } footer: {
+                    Text("Compras, ventas, paradas por riesgo y si el bot deja de responder, en la pantalla de bloqueo. "
+                         + "La Mac necesita una clave de Apple para enviarlos (GUIA.md, paso 5d).")
+                }
+
+                Section("Seguridad y apariencia") {
+                    Toggle(isOn: $lockEnabled) { Label("Bloquear con Face ID", systemImage: "faceid") }
+                    Picker(selection: $appearance) {
+                        Text("Oscura").tag("dark")
+                        Text("Clara").tag("light")
+                        Text("Como el iPhone").tag("system")
+                    } label: { Label("Apariencia", systemImage: "circle.lefthalf.filled") }
+                }
+
                 if let s = model.status {
                     Section("Bot") {
                         LabeledContent("Modo", value: s.mode == "live" ? "Dinero real" : "Papel (simulación)")
@@ -79,9 +105,16 @@ struct SettingsView: View {
                     LabeledContent("Conectado a", value: model.connectedURL ?? "—")
                     NavigationLink("Cambiar conexión") { ConnectionView(firstRun: false) }
                 }
+
+                Section {
+                    LabeledContent("Versión", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+                } footer: {
+                    Text("El modo de dinero real solo se puede activar en la Mac, nunca desde la app.")
+                }
             }
             .navigationTitle("Ajustes")
             .refreshable { await model.refreshAll() }
+            .task { await model.refreshPushStatus() }
         }
     }
 

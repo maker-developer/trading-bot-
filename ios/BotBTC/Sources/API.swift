@@ -28,11 +28,89 @@ struct BotStatus: Decodable {
     let lastCandle: String?
     let settings: [String: Double]
     let serverTime: String
+    let health: Health?
 
     var lastStepDate: Date? { lastStep.flatMap(parseDate) }
     var isStale: Bool { (lastStepDate.map { Date().timeIntervalSince($0) } ?? .infinity) > 600 }
     var inPosition: Bool { signal == 1 && btc > 0 }
 }
+
+struct Health: Decodable {
+    let botOk: Bool
+    let botAgeMin: Double?
+    let labOk: Bool
+    let labAgeMin: Double?
+    let pushDevices: Int
+    let pushConfigured: Bool
+}
+
+// MARK: Laboratorio
+
+struct LabResponse: Decodable {
+    let available: Bool
+    let strategies: [LabStrategy]
+    let signals: [String: Double]?
+    let lastStep: String?
+    let lastRebalance: String?
+    let btcSinceStartPct: Double?
+    let benchSince: String?
+    var benchDate: Date? { benchSince.flatMap(parseDate) }
+    var lastStepDate: Date? { lastStep.flatMap(parseDate) }
+}
+
+struct LabStrategy: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let summary: String
+    let risk: String
+    let equity: Double
+    let start: Double
+    let pnlPct: Double
+    let changeDayPct: Double
+    let drawdownPct: Double
+    let gross: Double
+    let net: Double
+    let halted: Bool
+    let started: String?
+    let lastRebalance: String?
+    let spark: [Double]
+    let positions: [LabPosition]
+    let sleeves: [LabSleeve]
+    let equityPoints: [LabPoint]?
+    let fills: [LabFill]?
+
+    var longExposure: Double { positions.filter { $0.weight > 0 }.reduce(0) { $0 + $1.weight } }
+    var shortExposure: Double { positions.filter { $0.weight < 0 }.reduce(0) { $0 - $1.weight } }
+    var startedDate: Date? { started.flatMap(parseDate) }
+}
+
+struct LabPosition: Decodable, Identifiable {
+    let sleeve: String, symbol: String, qty: Double, price: Double, value: Double
+    let weight: Double, venue: String, signal: Double?
+    var id: String { sleeve + symbol }
+    var coin: String { symbol.components(separatedBy: "/").first ?? symbol }
+}
+
+struct LabSleeve: Decodable, Identifiable {
+    let name: String, weight: Double, venue: String, symbols: Int, maxGross: Double, longOnly: Bool
+    var id: String { name }
+}
+
+struct LabPoint: Decodable, Identifiable {
+    let t: String, equity: Double, idx: Double, btcIdx: Double?
+    var id: String { t }
+    var date: Date { parseDate(t) ?? .distantPast }
+}
+
+struct LabFill: Decodable, Identifiable {
+    let t: String, sleeve: String, symbol: String, side: String, qty: Double, price: Double
+    let usd: Double, fee: Double, reason: String
+    var id: String { t + symbol + side + sleeve }
+    var date: Date { parseDate(t) ?? .distantPast }
+    var coin: String { symbol.components(separatedBy: "/").first ?? symbol }
+}
+
+struct DeviceResponse: Decodable { let devices: Int; let pushConfigured: Bool }
 
 struct EquityPoint: Decodable, Identifiable {
     let t: String, equity: Double, price: Double, botIdx: Double, holdIdx: Double
@@ -183,6 +261,17 @@ final class APIClient {
     }
     func settings() async throws -> SettingsResponse {
         try decoder.decode(SettingsResponse.self, from: try await request("/api/settings"))
+    }
+    func lab() async throws -> LabResponse {
+        try decoder.decode(LabResponse.self, from: try await request("/api/lab"))
+    }
+    func labDetail(_ id: String) async throws -> LabStrategy {
+        try decoder.decode(LabStrategy.self, from: try await request("/api/lab/\(id)"))
+    }
+    func registerDevice(token: String, name: String) async throws -> DeviceResponse {
+        let body = try JSONSerialization.data(withJSONObject: ["token": token, "name": name])
+        return try decoder.decode(DeviceResponse.self,
+                                  from: try await request("/api/devices", method: "POST", body: body))
     }
     func saveSettings(_ values: [String: Double]) async throws -> SettingsResponse {
         let body = try JSONSerialization.data(withJSONObject: values)

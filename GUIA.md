@@ -167,7 +167,7 @@ reanudar, ajustes). La Mac no abre ningún puerto a internet.
    ```
 5. En la Mac, dentro de la carpeta del bot:
    ```bash
-   .venv/bin/pip install -e ".[exchange,dashboard,api]"
+   .venv/bin/pip install -e ".[exchange,dashboard,api,push]"
    .venv/bin/tradingbot-sync --create-user   # te pide una contraseña para la app
    .venv/bin/tradingbot-sync --once          # prueba: debe decir "Sincronizado"
    ./scripts/macos/install.sh                # añade el servicio com.tradingbot.sync
@@ -183,6 +183,47 @@ Las órdenes que la Mac no recoja en 10 minutos caducan solas. Registro del puen
 Qué puede y qué no puede hacer alguien con tu contraseña de la app: lo mismo que la app
 (pausar, reanudar, cambiar el riesgo dentro de los límites). Nunca pasar a dinero real, ver tus
 claves de Kraken ni mover fondos: eso no existe en Supabase.
+
+## Paso 5d. Avisos push al iPhone (opcional, recomendado)
+
+La Mac te avisa en el iPhone de cada operación, de las paradas y si el bot o el laboratorio
+dejan de responder (el "vigilante" revisa cada minuto). Necesita una clave de Apple que solo
+tú puedes crear:
+
+1. [developer.apple.com](https://developer.apple.com/account/resources/authkeys/list) →
+   **Keys** → **+** → nombre `Bot BTC push` → marca **Apple Push Notifications service (APNs)**
+   → **Continue** → **Register** → **Download**. Se descarga `AuthKey_XXXXXXXXXX.p8`
+   (solo se puede descargar una vez: guárdala).
+2. Apunta el **Key ID** (10 caracteres, aparece en la misma página) y tu **Team ID**
+   (arriba a la derecha, en *Membership*).
+3. En la Mac, dentro de la carpeta del bot:
+   ```bash
+   mkdir -p secrets && mv ~/Downloads/AuthKey_*.p8 secrets/AuthKey.p8 && chmod 600 secrets/AuthKey.p8
+   ```
+4. Añade al `.env` de la Mac (nunca en un chat ni en Git):
+   ```
+   BOT_APNS_KEY_FILE=secrets/AuthKey.p8
+   BOT_APNS_KEY_ID=XXXXXXXXXX
+   BOT_APNS_TEAM_ID=YYYYYYYYYY
+   ```
+5. `./scripts/macos/install.sh` para reiniciar los servicios y, en la app,
+   **Ajustes → Avisos → Activar avisos**. En *Panel → Estado del sistema* debe aparecer
+   "Avisos al iPhone: 1 iPhone".
+
+## Paso 5e. Laboratorio de estrategias (en papel)
+
+`install.sh` instala también `com.tradingbot.lab`: seis estrategias de la investigación v2
+(`research/INFORME_V2.md`) corriendo a la vez **en papel**, con precios reales de Kraken y
+10 000 USD simulados cada una. No tiene modo de dinero real. En la app, pestaña
+**Estrategias**, ves la clasificación, la curva de cada una frente a BTC, sus posiciones y
+operaciones. Déjalo correr 1-3 meses antes de sacar conclusiones.
+
+```bash
+.venv/bin/tradingbot-lab --status     # clasificación en la terminal
+.venv/bin/tradingbot-lab --once       # un paso manual (prueba)
+.venv/bin/tradingbot-lab --reset      # empezar el laboratorio de cero
+```
+Registro: `data/lab.log`.
 
 ## Paso 6. Dinero real (solo tras 1-3 meses en papel)
 

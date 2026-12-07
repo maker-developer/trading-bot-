@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 import Security
+import UIKit
+import UserNotifications
 
 /// Guarda la conexión en el llavero (Keychain) del iPhone.
 enum Keychain {
@@ -45,7 +47,13 @@ final class AppModel {
     var trades: [Trade] = []
     var events: [BotEvent] = []
     var settings: SettingsResponse?
+    var lab: LabResponse?
+    var labDetails: [String: LabStrategy] = [:]
     var error: String?
+
+    // Avisos push
+    var pushStatus: String = "Sin activar"
+    var pushToken: String? = UserDefaults.standard.string(forKey: "pushToken")
     var loading = false
     var lastUpdate: Date?
     var equityDays = 90 { didSet { Task { await loadEquity() } } }
@@ -183,6 +191,59 @@ final class AppModel {
         trades = (try? await call({ try await $0.trades() }, { try await $0.trades() })) ?? trades
         events = (try? await call({ try await $0.events() }, { try await $0.events() })) ?? events
         settings = (try? await call({ try await $0.settings() }, { try await $0.settings() })) ?? settings
+        lab = (try? await call({ try await $0.lab() }, { try await $0.lab() })) ?? lab
+    }
+
+    func loadLabDetail(_ id: String) async {
+        if let d = await run({ try await call({ try await $0.labDetail(id) }, { try await $0.labDetail(id) }) }) {
+            labDetails[id] = d
+        }
+    }
+
+    // MARK: Avisos push
+
+    /// Pide permiso y registra el iPhone en Apple; el token llega a `didRegister`.
+    func enablePush() async {
+        let center = UNUserNotificationCenter.current()
+        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        guard granted else {
+            pushStatus = "Permiso denegado (actívalo en Ajustes del iPhone)"
+            return
+        }
+        pushStatus = "Registrando…"
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    func refreshPushStatus() async {
+        let s = await UNUserNotificationCenter.current().notificationSettings()
+        switch s.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            if pushToken != nil {
+                pushStatus = status?.health?.pushConfigured == false
+                    ? "iPhone listo · falta la clave de Apple en la Mac" : "Activados"
+            } else {
+                pushStatus = "Permitidos, sin registrar"
+            }
+        case .denied: pushStatus = "Desactivados en Ajustes del iPhone"
+        default: pushStatus = "Sin activar"
+        }
+    }
+
+    func didRegister(token: Data) async {
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        pushToken = hex
+        UserDefaults.standard.set(hex, forKey: "pushToken")
+        let name = UIDevice.current.name
+        if let r = await run({ try await call({ try await $0.registerDevice(token: hex, name: name) },
+                                              { try await $0.registerDevice(token: hex, name: name) }) }) {
+            pushStatus = r.pushConfigured ? "Activados" : "iPhone listo · falta la clave de Apple en la Mac"
+        } else {
+            pushStatus = "No se pudo registrar en el bot"
+        }
+    }
+
+    func didFailToRegister(_ message: String) {
+        pushStatus = "Apple no dio permiso: \(message)"
     }
 
     func loadEquity() async {

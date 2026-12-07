@@ -19,7 +19,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.robertomejias.botbtc
         PRODUCT_NAME: Bot BTC
         INFOPLIST_FILE: Sources/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Sources/BotBTC.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

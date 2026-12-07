@@ -24,7 +24,7 @@ SB_URL="$(envval SUPABASE_URL)"; SB_ANON="$(envval SUPABASE_ANON_KEY)"
 
 # Avisos push: solo si el perfil de Apple los incluye (GUIA.md paso 5d). BOT_IOS_PUSH=1 para activarlos.
 EXTRA=()
-[[ "${BOT_IOS_PUSH:-$(envval BOT_IOS_PUSH)}" == "1" ]] || EXTRA=(CODE_SIGN_ENTITLEMENTS=)
+[[ "${BOT_IOS_PUSH:-$(envval BOT_IOS_PUSH)}" == "1" ]] && EXTRA=(CODE_SIGN_ENTITLEMENTS=Sources/BotBTC.entitlements)
 
 cd "$DIR/ios/BotBTC"
 xcodegen --quiet

@@ -205,7 +205,12 @@ tú puedes crear:
    BOT_APNS_KEY_FILE=secrets/AuthKey.p8
    BOT_APNS_KEY_ID=XXXXXXXXXX
    BOT_APNS_TEAM_ID=YYYYYYYYYY
+   BOT_IOS_PUSH=1
    ```
+   Y en [developer.apple.com](https://developer.apple.com/account/resources/identifiers/list) →
+   **Identifiers** → `com.robertomejias.botbtc` → marca **Push Notifications** → **Save**.
+   Después abre Xcode una vez → **Settings → Accounts** y entra con tu Apple ID, para que el
+   perfil de firma se actualice solo. Vuelve a ejecutar `build-ios.sh`.
 5. `./scripts/macos/install.sh` para reiniciar los servicios y, en la app,
    **Ajustes → Avisos → Activar avisos**. En *Panel → Estado del sistema* debe aparecer
    "Avisos al iPhone: 1 iPhone".

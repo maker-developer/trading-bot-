@@ -18,12 +18,18 @@ URLS="${URLS}http://$(scutil --get LocalHostName).local:8600"
 LAN_IP="$(ipconfig getifaddr en0 || ipconfig getifaddr en1 || true)"
 [[ -n "$LAN_IP" ]] && URLS="$URLS,http://$LAN_IP:8600"
 
+# Supabase (opcional): solo la URL y la clave pública; la secreta nunca va en la app
+envval() { grep -E "^$1=" "$DIR/.env" | tail -1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//; s/^["'"'"']//; s/["'"'"']$//'; }
+SB_URL="$(envval SUPABASE_URL)"; SB_ANON="$(envval SUPABASE_ANON_KEY)"
+
 cd "$DIR/ios/BotBTC"
 xcodegen --quiet
 xcodebuild -project BotBTC.xcodeproj -scheme BotBTC -configuration Release \
   -destination "id=$DEVICE" -derivedDataPath build -allowProvisioningUpdates \
-  DEVELOPMENT_TEAM="$TEAM" BOT_API_URLS="$URLS" BOT_API_TOKEN="$TOKEN" -quiet build
+  DEVELOPMENT_TEAM="$TEAM" BOT_API_URLS="$URLS" BOT_API_TOKEN="$TOKEN" \
+  SUPABASE_URL="$SB_URL" SUPABASE_ANON_KEY="$SB_ANON" -quiet build
 APP="$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)"
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 echo "Instalada. Direcciones: $URLS"
+[[ -n "$SB_URL" ]] && echo "Supabase: $SB_URL (inicia sesión en la app)" || true
 echo "Si el iPhone dice 'Desarrollador no confiable': Ajustes → General → VPN y gestión de dispositivos → confiar."

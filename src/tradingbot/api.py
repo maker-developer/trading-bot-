@@ -107,6 +107,120 @@ def build_status(cfg: Config, store: Store) -> dict:
     }
 
 
+class CommandError(Exception):
+    """Orden rechazada (mismo significado que un error HTTP)."""
+
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+# --- Datos que lee la app (los usan la API local y el puente de Supabase) ---
+
+def equity_payload(store: Store, days: int = 90) -> dict:
+    eq = store.frame("equity")
+    if eq.empty:
+        return {"points": []}
+    eq = eq[eq["ts"] >= eq["ts"].iloc[-1] - pd.Timedelta(days=max(1, min(days, 3650)))]
+    span = eq["ts"].iloc[-1] - eq["ts"].iloc[0]
+    rule = "1h" if span <= pd.Timedelta(days=7) else "4h" if span <= pd.Timedelta(days=60) else "1D"
+    eq = eq.set_index("ts").resample(rule).last().dropna().reset_index()
+    e0, p0 = eq["equity"].iloc[0], eq["price"].iloc[0]
+    return {"points": [
+        {"t": r.ts.isoformat(), "equity": round(r.equity, 2), "price": round(r.price, 2),
+         "bot_idx": round(r.equity / e0 * 100, 2), "hold_idx": round(r.price / p0 * 100, 2)}
+        for r in eq.itertuples()]}
+
+
+def chart_payload(store: Store) -> dict:
+    c = store.get("chart") or {"ts": [], "close": [], "sma": []}
+    return {"points": [{"t": t, "close": cl, "sma": sm}
+                       for t, cl, sm in zip(c["ts"], c["close"], c["sma"])]}
+
+
+def trades_payload(store: Store, limit: int = 200) -> dict:
+    f = store.frame("fills")
+    if f.empty:
+        return {"trades": []}
+    f = f.sort_values("ts", ascending=False).head(max(1, min(limit, 1000)))
+    return {"trades": [
+        {"t": r.ts.isoformat(), "side": r.side, "qty": r.qty, "price": r.price,
+         "usd": r.qty * r.price, "fee": r.fee, "reason": r.reason, "mode": r.mode}
+        for r in f.itertuples()]}
+
+
+def events_payload(store: Store, limit: int = 100) -> dict:
+    e = store.frame("events", limit=max(1, min(limit, 500)))
+    return {"events": [{"t": r.ts.isoformat(), "level": r.level, "message": r.message}
+                       for r in e.sort_values("ts", ascending=False).itertuples()]}
+
+
+def settings_payload(cfg: Config, store: Store) -> dict:
+    return {"settings": effective_settings(cfg, store), "bounds": SETTINGS_BOUNDS}
+
+
+# --- Órdenes que la app puede dar (validadas aquí, vengan de donde vengan) ---
+
+def _log(store: Store, msg: str) -> None:
+    store.add_event("app", msg)
+
+
+def cmd_pause(cfg: Config, store: Store) -> dict:
+    store.set("paused", True)
+    _log(store, "⏸️ Pausa desde la app: no se abrirán posiciones nuevas.")
+    return build_status(cfg, store)
+
+
+def cmd_resume(cfg: Config, store: Store) -> dict:
+    store.set("paused", False)
+    _log(store, "▶️ Reanudado desde la app.")
+    return build_status(cfg, store)
+
+
+def cmd_reset_halt(cfg: Config, store: Store) -> dict:
+    if not store.get("halted"):
+        raise CommandError(409, "El bot no está parado")
+    st = build_status(cfg, store)
+    store.set("halted", False)
+    store.set("peak_equity", st["equity"])
+    _log(store, "Parada por caída máxima reactivada desde la app.")
+    return build_status(cfg, store)
+
+
+def cmd_settings(cfg: Config, store: Store, body) -> dict:
+    if not isinstance(body, dict):
+        raise CommandError(400, "Formato no válido")
+    over = dict(store.get("overrides") or {})
+    changes = []
+    for key, value in body.items():
+        if key not in SETTINGS_BOUNDS:
+            raise CommandError(400, f"Ajuste no permitido: {key}")
+        lo, hi = SETTINGS_BOUNDS[key]
+        if isinstance(value, bool):
+            raise CommandError(400, f"{key} debe ser un número")
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            raise CommandError(400, f"{key} debe ser un número")
+        if not lo <= v <= hi:  # también rechaza NaN
+            raise CommandError(400, f"{key} debe estar entre {lo:g} y {hi:g}")
+        over[key] = v
+        changes.append(f"{key}={v:g}")
+    store.set("overrides", over)
+    if changes:
+        _log(store, "⚙️ Ajustes de riesgo cambiados desde la app: " + ", ".join(changes))
+    return settings_payload(cfg, store)
+
+
+COMMANDS = {
+    "pause": lambda cfg, s, _p: cmd_pause(cfg, s),
+    "resume": lambda cfg, s, _p: cmd_resume(cfg, s),
+    "reset_halt": lambda cfg, s, _p: cmd_reset_halt(cfg, s),
+    "settings": cmd_settings,
+}
+
+
 def create_app(cfg: Config, token: str):
     app = FastAPI(title="tradingbot", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -123,8 +237,11 @@ def create_app(cfg: Config, token: str):
         if not given or not hmac.compare_digest(given, token):
             raise HTTPException(status_code=401, detail="Clave no válida")
 
-    def log(s: Store, msg: str) -> None:
-        s.add_event("app", msg)
+    def command(name: str, s: Store, payload=None) -> dict:
+        try:
+            return COMMANDS[name](cfg, s, payload)
+        except CommandError as e:
+            raise HTTPException(status_code=e.status, detail=e.detail)
 
     @app.get("/api/health")
     def health():
@@ -136,92 +253,43 @@ def create_app(cfg: Config, token: str):
 
     @app.get("/api/equity", dependencies=[Depends(auth)])
     def equity(days: int = 90, s: Store = Depends(store)):
-        eq = s.frame("equity")
-        if eq.empty:
-            return {"points": []}
-        eq = eq[eq["ts"] >= eq["ts"].iloc[-1] - pd.Timedelta(days=max(1, min(days, 3650)))]
-        span = eq["ts"].iloc[-1] - eq["ts"].iloc[0]
-        rule = "1h" if span <= pd.Timedelta(days=7) else "4h" if span <= pd.Timedelta(days=60) else "1D"
-        eq = eq.set_index("ts").resample(rule).last().dropna().reset_index()
-        e0, p0 = eq["equity"].iloc[0], eq["price"].iloc[0]
-        return {"points": [
-            {"t": r.ts.isoformat(), "equity": round(r.equity, 2), "price": round(r.price, 2),
-             "bot_idx": round(r.equity / e0 * 100, 2), "hold_idx": round(r.price / p0 * 100, 2)}
-            for r in eq.itertuples()]}
+        return equity_payload(s, days)
 
     @app.get("/api/chart", dependencies=[Depends(auth)])
     def chart(s: Store = Depends(store)):
-        c = s.get("chart") or {"ts": [], "close": [], "sma": []}
-        return {"points": [{"t": t, "close": cl, "sma": sm}
-                           for t, cl, sm in zip(c["ts"], c["close"], c["sma"])]}
+        return chart_payload(s)
 
     @app.get("/api/trades", dependencies=[Depends(auth)])
     def trades(limit: int = 200, s: Store = Depends(store)):
-        f = s.frame("fills")
-        if f.empty:
-            return {"trades": []}
-        f = f.sort_values("ts", ascending=False).head(max(1, min(limit, 1000)))
-        return {"trades": [
-            {"t": r.ts.isoformat(), "side": r.side, "qty": r.qty, "price": r.price,
-             "usd": r.qty * r.price, "fee": r.fee, "reason": r.reason, "mode": r.mode}
-            for r in f.itertuples()]}
+        return trades_payload(s, limit)
 
     @app.get("/api/events", dependencies=[Depends(auth)])
     def events(limit: int = 100, s: Store = Depends(store)):
-        e = s.frame("events", limit=max(1, min(limit, 500)))
-        return {"events": [{"t": r.ts.isoformat(), "level": r.level, "message": r.message}
-                           for r in e.sort_values("ts", ascending=False).itertuples()]}
+        return events_payload(s, limit)
 
     @app.post("/api/pause", dependencies=[Depends(auth)])
     def pause(s: Store = Depends(store)):
-        s.set("paused", True)
-        log(s, "⏸️ Pausa desde la app: no se abrirán posiciones nuevas.")
-        return build_status(cfg, s)
+        return command("pause", s)
 
     @app.post("/api/resume", dependencies=[Depends(auth)])
     def resume(s: Store = Depends(store)):
-        s.set("paused", False)
-        log(s, "▶️ Reanudado desde la app.")
-        return build_status(cfg, s)
+        return command("resume", s)
 
     @app.post("/api/reset-halt", dependencies=[Depends(auth)])
     def reset_halt(s: Store = Depends(store)):
-        if not s.get("halted"):
-            raise HTTPException(status_code=409, detail="El bot no está parado")
-        st = build_status(cfg, s)
-        s.set("halted", False)
-        s.set("peak_equity", st["equity"])
-        log(s, "Parada por caída máxima reactivada desde la app.")
-        return build_status(cfg, s)
+        return command("reset_halt", s)
 
     @app.put("/api/settings", dependencies=[Depends(auth)])
     async def settings(request: Request, s: Store = Depends(store)):
-        body = await request.json()
-        if not isinstance(body, dict):
+        try:
+            body = await request.json()
+        except ValueError:
             raise HTTPException(status_code=400, detail="Formato no válido")
-        over = dict(s.get("overrides") or {})
-        changes = []
-        for key, value in body.items():
-            if key not in SETTINGS_BOUNDS:
-                raise HTTPException(status_code=400, detail=f"Ajuste no permitido: {key}")
-            lo, hi = SETTINGS_BOUNDS[key]
-            try:
-                v = float(value)
-            except (TypeError, ValueError):
-                raise HTTPException(status_code=400, detail=f"{key} debe ser un número")
-            if not lo <= v <= hi:
-                raise HTTPException(status_code=400,
-                                    detail=f"{key} debe estar entre {lo:g} y {hi:g}")
-            over[key] = v
-            changes.append(f"{key}={v:g}")
-        s.set("overrides", over)
-        if changes:
-            log(s, "⚙️ Ajustes de riesgo cambiados desde la app: " + ", ".join(changes))
-        return {"settings": effective_settings(cfg, s), "bounds": SETTINGS_BOUNDS}
+        return command("settings", s, body)
 
     @app.get("/api/settings", dependencies=[Depends(auth)])
     def get_settings(s: Store = Depends(store)):
-        return {"settings": effective_settings(cfg, s), "bounds": SETTINGS_BOUNDS}
+        return settings_payload(cfg, s)
 
     @app.exception_handler(Exception)
     async def unexpected(request, exc):  # nunca filtrar trazas a la red

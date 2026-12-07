@@ -18,6 +18,7 @@ tradingbot-live = "tradingbot.live:main"
 tradingbot-run = "tradingbot.run:main"
 tradingbot-demo = "tradingbot.demo:main"
 tradingbot-api = "tradingbot.api:main"
+tradingbot-sync = "tradingbot.sync:main"
 
 [build-system]
 requires = ["setuptools>=61"]

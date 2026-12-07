@@ -73,10 +73,10 @@ struct SettingsResponse: Decodable {
     let bounds: [String: [Double]]
 }
 
-private struct EquityResponse: Decodable { let points: [EquityPoint] }
-private struct ChartResponse: Decodable { let points: [ChartPoint] }
-private struct TradesResponse: Decodable { let trades: [Trade] }
-private struct EventsResponse: Decodable { let events: [BotEvent] }
+struct EquityResponse: Decodable { let points: [EquityPoint] }
+struct ChartResponse: Decodable { let points: [ChartPoint] }
+struct TradesResponse: Decodable { let trades: [Trade] }
+struct EventsResponse: Decodable { let events: [BotEvent] }
 private struct ErrorResponse: Decodable { let detail: String }
 
 func parseDate(_ s: String) -> Date? {
@@ -127,7 +127,7 @@ final class APIClient {
         let urls = baseURLs.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !urls.isEmpty, !token.isEmpty else { throw APIError.notConfigured }
         let ordered = activeURL.map { a in [a] + urls.filter { $0 != a } } ?? urls
-        var lastError = "Comprueba que estás en el Wi-Fi de casa o con Tailscale activo."
+        var lastError = "Comprueba que estás en el Wi-Fi de casa."
         for base in ordered {
             guard let url = URL(string: base.hasSuffix("/") ? String(base.dropLast()) + path : base + path) else { continue }
             var req = URLRequest(url: url)

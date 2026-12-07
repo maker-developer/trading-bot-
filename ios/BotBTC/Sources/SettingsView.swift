@@ -75,6 +75,7 @@ struct SettingsView: View {
                 }
 
                 Section("Conexión") {
+                    LabeledContent("Vía", value: model.connectedVia)
                     LabeledContent("Conectado a", value: model.connectedURL ?? "—")
                     NavigationLink("Cambiar conexión") { ConnectionView(firstRun: false) }
                 }
@@ -96,37 +97,74 @@ struct ConnectionView: View {
     let firstRun: Bool
     @State private var urlsText = ""
     @State private var token = ""
+    @State private var sbURL = ""
+    @State private var sbKey = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var signingIn = false
 
     var body: some View {
         Form {
             if firstRun {
                 Section {
-                    Text("Conecta la app con el bot de tu Mac mini. Los datos los encuentras en la Mac con: tradingbot-api --show-token")
+                    Text("Conecta la app con tu bot. Por internet funciona desde cualquier lugar; en casa va directo a la Mac mini y es instantáneo. Puedes usar las dos: la app elige sola.")
                         .font(.subheadline)
                 }
             }
+
             Section {
-                TextField("http://100.x.y.z:8600", text: $urlsText, axis: .vertical)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                if let mail = model.cloudEmail {
+                    LabeledContent("Sesión", value: mail)
+                    Button("Cerrar sesión", role: .destructive) { model.signOut() }
+                } else {
+                    TextField("https://xxxx.supabase.co", text: $sbURL)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    SecureField("Clave pública (anon)", text: $sbKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Correo", text: $email)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.emailAddress).textContentType(.username)
+                    SecureField("Contraseña", text: $password).textContentType(.password)
+                    Button(signingIn ? "Entrando…" : "Iniciar sesión") {
+                        Task {
+                            signingIn = true
+                            let ok = await model.signIn(url: sbURL, key: sbKey, email: email, password: password)
+                            signingIn = false
+                            if ok { password = ""; if !firstRun { dismiss() } }
+                        }
+                    }
+                    .disabled(signingIn || sbURL.isEmpty || sbKey.isEmpty || email.isEmpty || password.isEmpty)
+                    if let err = model.error, !signingIn { Text(err).font(.footnote).foregroundStyle(.red) }
+                }
             } header: {
-                Text("Direcciones (una por línea)")
+                Text("Por internet (Supabase)")
             } footer: {
-                Text("Pon primero la de Tailscale (funciona fuera de casa) y luego la de tu Wi-Fi.")
+                Text("El usuario se crea en la Mac con: tradingbot-sync --create-user")
             }
-            Section("Clave") {
+
+            Section {
+                TextField("http://mac-mini.local:8600", text: $urlsText, axis: .vertical)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 SecureField("Clave de la API", text: $token)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Guardar") {
+                    model.saveConnection(urls: urlsText.components(separatedBy: .newlines), token: token)
+                    if !firstRun { dismiss() }
+                }
+                .disabled(urlsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || token.isEmpty)
+            } header: {
+                Text("En casa (Wi-Fi)")
+            } footer: {
+                Text("Direcciones de la Mac mini, una por línea. La clave se ve en la Mac con: tradingbot-api --show-token")
             }
-            Button("Guardar y conectar") {
-                model.saveConnection(urls: urlsText.components(separatedBy: .newlines), token: token)
-                if !firstRun { dismiss() }
-            }
-            .disabled(urlsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || token.isEmpty)
         }
         .navigationTitle("Conexión")
         .onAppear {
             urlsText = model.urls.joined(separator: "\n")
             token = model.token
+            sbURL = model.supabaseURL
+            sbKey = model.supabaseKey
+            if email.isEmpty { email = model.cloudEmail ?? "" }
         }
     }
 }

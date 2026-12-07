@@ -9,11 +9,11 @@ AGENTS="$HOME/Library/LaunchAgents"
 UID_NUM="$(id -u)"
 mkdir -p "$AGENTS" "$DIR/data"
 
-for name in bot dashboard api; do
+for name in bot dashboard api sync; do
   launchctl bootout "gui/$UID_NUM/com.tradingbot.$name" 2>/dev/null || true
 done
 if [[ "$1" == "uninstall" ]]; then
-  rm -f "$AGENTS"/com.tradingbot.{bot,dashboard,api}.plist
+  rm -f "$AGENTS"/com.tradingbot.{bot,dashboard,api,sync}.plist
   echo "Servicios quitados."; exit 0
 fi
 
@@ -22,8 +22,12 @@ fi
 # La clave de la app se crea antes de arrancar servicios (evita crearla dos veces)
 (cd "$DIR" && "$DIR/.venv/bin/tradingbot-api" --show-token >/dev/null)
 
-for name in bot dashboard api; do
+SERVICES=(bot dashboard api)
+# Puente con Supabase solo si está configurado en .env (GUIA.md, paso 6)
+if grep -q '^SUPABASE_SERVICE_ROLE_KEY=.' "$DIR/.env"; then SERVICES+=(sync); else rm -f "$AGENTS/com.tradingbot.sync.plist"; fi
+for name in $SERVICES; do
   sed "s|__DIR__|$DIR|g" "$DIR/scripts/macos/com.tradingbot.$name.plist" > "$AGENTS/com.tradingbot.$name.plist"
   launchctl bootstrap "gui/$UID_NUM" "$AGENTS/com.tradingbot.$name.plist"
 done
 echo "Listo. Dashboard: http://localhost:8501  ·  API app: puerto 8600  ·  Registro: $DIR/data/bot.log"
+if [[ " ${SERVICES[*]} " == *" sync "* ]]; then echo "Puente Supabase activo (registro: $DIR/data/sync.log)"; fi

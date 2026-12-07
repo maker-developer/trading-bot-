@@ -1,0 +1,24 @@
+[project]
+name = "tradingbot"
+version = "0.1.0"
+description = "Bot de trading de aprendizaje: backtester simple con capa de riesgo"
+requires-python = ">=3.10"
+dependencies = ["pandas>=2.0", "numpy>=1.24"]
+
+[project.optional-dependencies]
+exchange = ["ccxt>=4.0"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+tradingbot-backtest = "tradingbot.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,6 @@
+pandas>=2.0
+numpy>=1.24
+# Opcional: solo para descargar datos reales de un exchange
+ccxt>=4.0
+# Desarrollo
+pytest>=7.0

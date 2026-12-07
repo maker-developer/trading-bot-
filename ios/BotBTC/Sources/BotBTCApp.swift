@@ -124,11 +124,6 @@ enum Fmt {
         guard let v else { return "—" }
         return v.formatted(.currency(code: "USD").precision(.fractionLength(decimals)))
     }
-    static func compactUSD(_ v: Double?) -> String {
-        guard let v else { return "—" }
-        return abs(v) >= 100_000 ? v.formatted(.currency(code: "USD").notation(.compactName).precision(.fractionLength(1)))
-                                 : usd(v, decimals: 0)
-    }
     static func pct(_ v: Double?, sign: Bool = true, decimals: Int = 1) -> String {
         guard let v else { return "—" }
         let s = String(format: "%.\(decimals)f %%", v)

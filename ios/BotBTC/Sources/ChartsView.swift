@@ -9,10 +9,9 @@ struct ChartsView: View {
         @Bindable var model = model
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     Card {
-                        Text("Bot vs. mantener BTC").font(.headline)
-                        Text("Base 100 al inicio del periodo").font(.caption).foregroundStyle(.secondary)
+                        SectionTitle(title: "Bot vs. mantener BTC", trailing: "base 100")
                         Picker("Periodo", selection: $model.equityDays) {
                             ForEach(periods, id: \.0) { Text($0.1).tag($0.0) }
                         }
@@ -24,8 +23,7 @@ struct ChartsView: View {
                         }
                     }
                     Card {
-                        Text("Precio, media y operaciones").font(.headline)
-                        Text("Velas de 4 h · últimos ~60 días").font(.caption).foregroundStyle(.secondary)
+                        SectionTitle(title: "Precio, media y operaciones", trailing: "velas 4 h · ~60 d")
                         if model.chart.isEmpty {
                             Empty(text: "El gráfico aparece tras el primer ciclo del bot.")
                         } else {
@@ -51,8 +49,10 @@ struct EquityChart: View {
             ForEach(points) { p in
                 LineMark(x: .value("Fecha", p.date), y: .value("Índice", p.holdIdx), series: .value("Serie", "Mantener BTC"))
                     .foregroundStyle(by: .value("Serie", "Mantener BTC"))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                 LineMark(x: .value("Fecha", p.date), y: .value("Índice", p.botIdx), series: .value("Serie", "Bot"))
                     .foregroundStyle(by: .value("Serie", "Bot"))
+                    .lineStyle(StrokeStyle(lineWidth: 2.2))
             }
             if let sel {
                 RuleMark(x: .value("Fecha", sel.date))
@@ -63,7 +63,7 @@ struct EquityChart: View {
                             Text("Bot \(sel.botIdx, specifier: "%.1f") · BTC \(sel.holdIdx, specifier: "%.1f")").font(.caption2)
                             Text(Fmt.usd(sel.equity, decimals: 0)).font(.caption2)
                         }
-                        .padding(6).background(.background, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
             }
         }
@@ -94,21 +94,12 @@ struct PriceChart: View {
                 PointMark(x: .value("Fecha", t.date), y: .value("USD", t.price))
                     .symbol(t.isBuy ? .triangle : .square)
                     .symbolSize(90)
-                    .foregroundStyle(t.isBuy ? Color.green : Color.red)
+                    .foregroundStyle(t.isBuy ? Palette.up : Palette.down)
             }
         }
-        .chartForegroundStyleScale(["Precio": Color.blue, "Media": Color.orange])
+        .chartForegroundStyleScale(["Precio": Color.accentColor, "Media": Palette.warn])
         .chartYScale(domain: .automatic(includesZero: false))
         .frame(height: 240)
         Text("▲ compra · ■ venta").font(.caption).foregroundStyle(.secondary)
-    }
-}
-
-struct Empty: View {
-    let text: String
-    var body: some View {
-        Text(text).font(.subheadline).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, minHeight: 120)
-            .multilineTextAlignment(.center)
     }
 }

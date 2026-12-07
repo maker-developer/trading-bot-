@@ -27,7 +27,7 @@ En Mac:
    ```bash
    python3 -m venv .venv
    source .venv/bin/activate
-   pip install -e ".[exchange,dashboard,dev]"
+   pip install -e ".[exchange,dashboard,api,dev]"
    cp .env.example .env
    ```
 5. Comprueba que todo está bien (debe decir "passed"):

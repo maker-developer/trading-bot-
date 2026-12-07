@@ -207,6 +207,65 @@ class FakeExchange:
     def cancel_order(self, oid, symbol):
         self.orders[oid]["status"] = "canceled"
 
+    def fetch_open_orders(self, symbol, since=None):
+        return [o for o in self.orders.values() if o["status"] == "open"]
+
+    def fetch_my_trades(self, symbol, since=None):
+        return getattr(self, "trades", [])
+
+
+def test_live_broker_reconciles_after_crash_mid_buy(tmp_path):
+    """La compra llega a Kraken pero la respuesta se pierde: el bot no debe volver a
+    comprar como si no tuviera nada, ni pasarse del tope de capital."""
+    import time as _time
+    from tradingbot.brokers import Ticker
+    ex = FakeExchange()
+    real_create = ex.create_order
+
+    def create_then_fail(*a, **kw):
+        real_create(*a, **kw)
+        now = int(_time.time() * 1000)
+        ex.trades = [{"side": "buy", "timestamp": now, "amount": 4.0, "cost": 400.8,
+                      "price": 100.2, "fee": {"cost": 3.2}, "order": "1"}]
+        ex.usd -= 404.0
+        ex.btc += 4.0
+        raise TimeoutError("red caída")
+
+    ex.create_order = create_then_fail
+    store = Store(str(tmp_path / "live.db"))
+    broker = LiveBroker(ex, "BTC/USD", store, max_capital=500, sleep=lambda s: None)
+    with pytest.raises(TimeoutError):
+        broker.buy(500, Ticker(100, 100.1, 100), "signal")
+    assert store.get("live_pending") is None
+    assert store.get("live_qty") == pytest.approx(4.0)
+    assert store.get("entry_price") == pytest.approx(100.2)
+    cash, qty = broker.balances()
+    assert qty == pytest.approx(4.0)
+    assert cash <= 500 - 4.0 * 100.2 + 1e-6  # el tope sigue respetándose
+    assert len(store.frame("fills")) == 1
+
+
+def test_live_broker_pending_blocks_until_exchange_answers(tmp_path):
+    """Si el proceso cayó a mitad de orden y el exchange no responde, no se opera."""
+    ex = FakeExchange()
+    store = Store(str(tmp_path / "live.db"))
+    broker = LiveBroker(ex, "BTC/USD", store, max_capital=500, sleep=lambda s: None)
+    store.set("live_qty", 3.0)
+    store.set("live_pending", {"side": "sell", "reason": "signal", "since_ms": 0})
+
+    def down(*a, **kw):
+        raise ConnectionError("Kraken no responde")
+
+    ex.fetch_my_trades = down
+    with pytest.raises(ConnectionError):
+        broker.balances()
+    # Vuelve la red: la venta se había ejecutado; el bot ya no cree tener BTC
+    ex.btc = 2.0  # BTC del usuario
+    ex.fetch_my_trades = lambda symbol, since=None: [
+        {"side": "sell", "timestamp": 1, "amount": 3.0, "price": 100.0, "order": "9"}]
+    assert broker.balances()[1] == 0
+    assert store.get("entry_price") is None
+
 
 def test_live_broker_maker_then_market(tmp_path):
     ex = FakeExchange()

@@ -88,7 +88,7 @@ Dockerfile, docker-compose.yml
 ## Desarrollo
 
 ```bash
-pip install -e ".[exchange,dashboard,dev]"
+pip install -e ".[exchange,dashboard,api,dev]"
 pytest
 PYTHONPATH=src python research/strategy_research.py data/BTCUSDT_1h.csv
 ```

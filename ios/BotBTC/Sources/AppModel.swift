@@ -56,9 +56,11 @@ final class AppModel {
         let builtURLs = (info["BotAPIURLs"] as? String ?? "").split(separator: ",").map(String.init)
         let builtToken = info["BotAPIToken"] as? String ?? ""
         let savedURLs = Keychain.get("urls")?.split(separator: ",").map(String.init)
-        urls = (savedURLs?.isEmpty == false ? savedURLs : nil) ?? builtURLs.filter { !$0.hasPrefix("$(") }
-        token = Keychain.get("token") ?? (builtToken.hasPrefix("$(") ? "" : builtToken)
-        client = APIClient(baseURLs: urls, token: token)
+        let u = (savedURLs?.isEmpty == false ? savedURLs : nil) ?? builtURLs.filter { !$0.hasPrefix("$(") }
+        let t = Keychain.get("token") ?? (builtToken.hasPrefix("$(") ? "" : builtToken)
+        urls = u
+        token = t
+        client = APIClient(baseURLs: u, token: t)
     }
 
     func saveConnection(urls: [String], token: String) {

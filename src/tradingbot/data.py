@@ -8,6 +8,7 @@ Tres fuentes:
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -33,10 +34,10 @@ def save_csv(df: pd.DataFrame, path: str | Path) -> None:
 
 
 def fetch_ccxt(
-    symbol: str = "BTC/USDT",
+    symbol: str = "BTC/USD",
     timeframe: str = "1h",
     since: str = "2023-01-01",
-    exchange_id: str = "binance",
+    exchange_id: str = "coinbase",
     limit_per_call: int = 1000,
 ) -> pd.DataFrame:
     """Descarga velas históricas públicas. No necesita claves de API."""
@@ -60,6 +61,33 @@ def fetch_ccxt(
     df = pd.DataFrame(rows, columns=["timestamp", *COLUMNS])
     df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
     return df.drop_duplicates("timestamp").set_index("timestamp").sort_index()
+
+
+_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
+
+
+def timeframe_to_timedelta(tf: str | pd.Timedelta) -> pd.Timedelta:
+    """Convierte '1m', '5m', '1h', '1d' (formato ccxt) en Timedelta."""
+    if isinstance(tf, pd.Timedelta):
+        return tf
+    m = re.fullmatch(r"(\d+)([smhdw])", tf)
+    if not m:
+        raise ValueError(f"Timeframe no válido: {tf!r} (usa 1m, 5m, 1h, 1d...)")
+    return pd.Timedelta(**{_UNITS[m.group(2)]: int(m.group(1))})
+
+
+def fetch_recent(symbol: str, timeframe: str = "1m", bars: int = 200,
+                 exchange_id: str = "coinbase") -> pd.DataFrame:
+    """Últimas N velas, para precalentar indicadores antes del modo en vivo."""
+    since = pd.Timestamp.now(tz="UTC") - timeframe_to_timedelta(timeframe) * (bars + 1)
+    import ccxt
+
+    exchange = getattr(ccxt, exchange_id)({"enableRateLimit": True})
+    raw = exchange.fetch_ohlcv(symbol, timeframe, since=int(since.timestamp() * 1000),
+                               limit=min(bars + 1, 300))
+    df = pd.DataFrame(raw, columns=["timestamp", *COLUMNS])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
+    return df.set_index("timestamp").sort_index()
 
 
 def synthetic(

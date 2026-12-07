@@ -2,8 +2,8 @@
 
 Ejemplos:
   python -m tradingbot.cli --synthetic --strategy sma_cross
-  python -m tradingbot.cli --download BTC/USDT --timeframe 1h --since 2023-01-01
-  python -m tradingbot.cli --csv data/BTC_USDT_1h.csv --strategy all
+  python -m tradingbot.cli --download BTC/USD --timeframe 1h --since 2023-01-01
+  python -m tradingbot.cli --csv data/BTC_USD_1h.csv --strategy all
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--csv", help="CSV con timestamp,open,high,low,close,volume")
     src.add_argument("--synthetic", action="store_true", help="Usar datos sintéticos")
-    src.add_argument("--download", metavar="SYMBOL", help="Descargar con ccxt, p. ej. BTC/USDT")
-    p.add_argument("--exchange", default="binance")
+    src.add_argument("--download", metavar="SYMBOL", help="Descargar con ccxt, p. ej. BTC/USD")
+    p.add_argument("--exchange", default="coinbase", help="coinbase, kraken o binanceus (EE. UU.)")
     p.add_argument("--timeframe", default="1h")
     p.add_argument("--since", default="2023-01-01")
     p.add_argument("--strategy", default="all", choices=["all", *STRATEGIES])

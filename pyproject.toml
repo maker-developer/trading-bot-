@@ -7,10 +7,12 @@ dependencies = ["pandas>=2.0", "numpy>=1.24"]
 
 [project.optional-dependencies]
 exchange = ["ccxt>=4.0"]
+stocks = ["websockets>=12"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]
 tradingbot-backtest = "tradingbot.cli:main"
+tradingbot-live = "tradingbot.live:main"
 
 [build-system]
 requires = ["setuptools>=61"]

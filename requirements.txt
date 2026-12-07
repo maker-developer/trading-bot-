@@ -1,6 +1,8 @@
 pandas>=2.0
 numpy>=1.24
-# Opcional: solo para descargar datos reales de un exchange
+# Cripto: datos históricos y tiempo real (ccxt incluye ccxt.pro para WebSocket)
 ccxt>=4.0
+# Acciones/ETFs en tiempo real con Alpaca
+websockets>=12
 # Desarrollo
 pytest>=7.0

@@ -22,12 +22,16 @@ LAN_IP="$(ipconfig getifaddr en0 || ipconfig getifaddr en1 || true)"
 envval() { grep -E "^$1=" "$DIR/.env" | tail -1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//; s/^["'"'"']//; s/["'"'"']$//'; }
 SB_URL="$(envval SUPABASE_URL)"; SB_ANON="$(envval SUPABASE_ANON_KEY)"
 
+# Avisos push: solo si el perfil de Apple los incluye (GUIA.md paso 5d). BOT_IOS_PUSH=1 para activarlos.
+EXTRA=()
+[[ "${BOT_IOS_PUSH:-$(envval BOT_IOS_PUSH)}" == "1" ]] || EXTRA=(CODE_SIGN_ENTITLEMENTS=)
+
 cd "$DIR/ios/BotBTC"
 xcodegen --quiet
 xcodebuild -project BotBTC.xcodeproj -scheme BotBTC -configuration Release \
   -destination "id=$DEVICE" -derivedDataPath build -allowProvisioningUpdates \
   DEVELOPMENT_TEAM="$TEAM" BOT_API_URLS="$URLS" BOT_API_TOKEN="$TOKEN" \
-  SUPABASE_URL="$SB_URL" SUPABASE_ANON_KEY="$SB_ANON" -quiet build
+  SUPABASE_URL="$SB_URL" SUPABASE_ANON_KEY="$SB_ANON" "${EXTRA[@]}" -quiet build
 APP="$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)"
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 echo "Instalada. Direcciones: $URLS"

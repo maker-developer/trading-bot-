@@ -110,6 +110,28 @@ struct LabFill: Decodable, Identifiable {
     var coin: String { symbol.components(separatedBy: "/").first ?? symbol }
 }
 
+// MARK: Resumen: ¿quién va ganando?
+
+struct ReportResponse: Decodable {
+    let days: Int
+    let generated: String
+    let headline: String
+    let rows: [ReportRow]
+}
+
+struct ReportRow: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let kind: String          // bot · lab · ref (mantener BTC)
+    let rank: Int
+    let retPct: Double
+    let maxDdPct: Double
+    let since: String
+    let risk: String?
+    let halted: Bool?
+    var isReference: Bool { kind == "ref" }
+}
+
 struct DeviceResponse: Decodable { let devices: Int; let pushConfigured: Bool }
 
 struct EquityPoint: Decodable, Identifiable {
@@ -267,6 +289,9 @@ final class APIClient {
     }
     func labDetail(_ id: String) async throws -> LabStrategy {
         try decoder.decode(LabStrategy.self, from: try await request("/api/lab/\(id)"))
+    }
+    func report(days: Int) async throws -> ReportResponse {
+        try decoder.decode(ReportResponse.self, from: try await request("/api/report?days=\(days)"))
     }
     func registerDevice(token: String, name: String) async throws -> DeviceResponse {
         let body = try JSONSerialization.data(withJSONObject: ["token": token, "name": name])

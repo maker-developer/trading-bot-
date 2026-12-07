@@ -49,6 +49,8 @@ final class AppModel {
     var settings: SettingsResponse?
     var lab: LabResponse?
     var labDetails: [String: LabStrategy] = [:]
+    var reports: [Int: ReportResponse] = [:]
+    var reportDays = 7 { didSet { Task { await loadReport() } } }
     var error: String?
 
     // Avisos push
@@ -192,6 +194,14 @@ final class AppModel {
         events = (try? await call({ try await $0.events() }, { try await $0.events() })) ?? events
         settings = (try? await call({ try await $0.settings() }, { try await $0.settings() })) ?? settings
         lab = (try? await call({ try await $0.lab() }, { try await $0.lab() })) ?? lab
+        await loadReport()
+    }
+
+    func loadReport() async {
+        let days = reportDays
+        if let r = try? await call({ try await $0.report(days: days) }, { try await $0.report(days: days) }) {
+            reports[days] = r
+        }
     }
 
     func loadLabDetail(_ id: String) async {

@@ -9,6 +9,7 @@ struct LabView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    ReportCard()
                     if let lab = model.lab, lab.available {
                         header(lab)
                         ForEach(Array(lab.strategies.enumerated()), id: \.element.id) { i, s in
@@ -54,6 +55,73 @@ struct LabView: View {
                 }
             }
         }
+    }
+}
+
+/// ¿Quién va ganando? Bot principal, laboratorio y BTC en el mismo periodo.
+struct ReportCard: View {
+    @Environment(AppModel.self) private var model
+    private let periods = [(7, "7 días"), (30, "30 días"), (0, "Todo")]
+
+    var body: some View {
+        @Bindable var model = model
+        Card {
+            SectionTitle(title: "¿Quién va ganando?", trailing: "ganancia · peor caída")
+            Picker("Periodo", selection: $model.reportDays) {
+                ForEach(periods, id: \.0) { Text($0.1).tag($0.0) }
+            }
+            .pickerStyle(.segmented)
+            if let r = model.reports[model.reportDays], !r.rows.isEmpty {
+                Text(r.headline).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                let worst = min(r.rows.map(\.maxDdPct).min() ?? -1, -1)
+                VStack(spacing: 10) {
+                    ForEach(r.rows) { row in ReportRowView(row: row, worstDrawdown: worst) }
+                }
+                .padding(.top, 4)
+                Text("La barra muestra la peor caída dentro del periodo: cuanto más corta, más tranquila. "
+                     + "Mantener BTC es la referencia a batir.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Empty(text: "El resumen aparece en cuanto haya unas horas de datos.", icon: "trophy")
+            }
+        }
+    }
+}
+
+struct ReportRowView: View {
+    let row: ReportRow
+    let worstDrawdown: Double
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(row.isReference ? "—" : "\(row.rank)")
+                .font(.system(.subheadline, design: .rounded).weight(.bold)).monospacedDigit()
+                .foregroundStyle(row.rank == 1 && !row.isReference ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: 22, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(row.name).font(.subheadline.weight(row.kind == "bot" ? .bold : .regular)).lineLimit(1)
+                    if row.isReference { Pill(text: "Referencia") }
+                    if row.kind == "bot" { Pill(text: "Principal", color: .accentColor) }
+                    if row.halted == true { Pill(text: "Parada", color: Palette.down, icon: "octagon.fill") }
+                }
+                GeometryReader { geo in
+                    let f = min(max(row.maxDdPct / worstDrawdown, 0), 1)
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.12))
+                        Capsule().fill(Palette.down.opacity(0.7)).frame(width: max(geo.size.width * f, f > 0 ? 3 : 0))
+                    }
+                }
+                .frame(height: 5)
+            }
+            VStack(alignment: .trailing, spacing: 1) {
+                ChangeLabel(pct: row.retPct, decimals: 1, font: .subheadline.weight(.semibold))
+                Text(Fmt.pct(row.maxDdPct, decimals: 1)).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+            }
+            .frame(width: 86, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(row.name): \(Fmt.pct(row.retPct, decimals: 1)), peor caída \(Fmt.pct(row.maxDdPct, decimals: 1))")
     }
 }
 

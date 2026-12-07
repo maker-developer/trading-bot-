@@ -21,6 +21,7 @@ tradingbot-demo = "tradingbot.demo:main"
 tradingbot-api = "tradingbot.api:main"
 tradingbot-sync = "tradingbot.sync:main"
 tradingbot-lab = "tradingbot.lab:main"
+tradingbot-report = "tradingbot.report:main"
 
 [build-system]
 requires = ["setuptools>=61"]

@@ -124,6 +124,10 @@ def snapshots(cfg: Config, store: Store) -> dict[str, dict]:
     }
     for days in EQUITY_PERIODS:
         snap[f"equity_{days}"] = equity_payload(store, days)
+    from .report import PERIODS, build_report
+
+    for days in PERIODS:
+        snap[f"report_{days}"] = build_report(cfg, days)
     lab = lab_payload(cfg)
     snap["lab"] = lab
     if lab.get("available"):

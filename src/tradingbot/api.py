@@ -444,6 +444,12 @@ def create_app(cfg: Config, token: str):
             raise HTTPException(status_code=404, detail="El laboratorio aún no ha arrancado")
         return data["strategies"][0]
 
+    @app.get("/api/report", dependencies=[Depends(auth)])
+    def report(days: int = 7):
+        from .report import build_report
+
+        return build_report(cfg, max(0, min(days, 3650)))
+
     @app.get("/api/settings", dependencies=[Depends(auth)])
     def get_settings(s: Store = Depends(store)):
         return settings_payload(cfg, s)

@@ -187,7 +187,10 @@ claves de Kraken ni mover fondos: eso no existe en Supabase.
 ## Paso 5d. Avisos push al iPhone (opcional, recomendado)
 
 La Mac te avisa en el iPhone de cada operación, de las paradas y si el bot o el laboratorio
-dejan de responder (el "vigilante" revisa cada minuto). Necesita una clave de Apple que solo
+dejan de responder (el "vigilante" revisa cada minuto), y los lunes manda el resumen
+"¿quién va ganando?". **Requiere la cuenta de pago de Apple Developer (99 $/año)**: con la
+gratuita Apple no permite avisos push, y la app se instala sin ellos (el resumen y las
+alertas siguen en las pestañas Estrategias y Actividad). Necesita una clave de Apple que solo
 tú puedes crear:
 
 1. [developer.apple.com](https://developer.apple.com/account/resources/authkeys/list) →
@@ -206,7 +209,8 @@ tú puedes crear:
    BOT_APNS_KEY_ID=XXXXXXXXXX
    BOT_APNS_TEAM_ID=YYYYYYYYYY
    ```
-5. `./scripts/macos/install.sh` para reiniciar los servicios y, en la app,
+5. `./scripts/macos/install.sh` para reiniciar los servicios, reinstala la app con los avisos
+   activados (`BOT_PUSH=1 ./scripts/macos/build-ios.sh <ID-del-iPhone>`) y, en la app,
    **Ajustes → Avisos → Activar avisos**. En *Panel → Estado del sistema* debe aparecer
    "Avisos al iPhone: 1 iPhone".
 

@@ -64,7 +64,7 @@ class FakeSupabase:
 @pytest.fixture
 def setup(tmp_path):
     cfg = Config(sma_window=5, sma_band=0.0, paper_fee_pct=0.0, paper_slippage_pct=0.0,
-                 db_path=str(tmp_path / "bot.sqlite"))
+                 db_path=str(tmp_path / "bot.sqlite"), lab_db_path=str(tmp_path / "lab.sqlite"))
     store = Store(cfg.db_path)
     market = FakeMarket([100] * 10 + [101, 102, 103, 104, 105])
     eng = Engine(cfg, market, PaperBroker(store, 10_000, 0, 0), store, Recorder(),

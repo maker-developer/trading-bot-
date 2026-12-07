@@ -153,6 +153,9 @@ final class SupabaseClient {
     func events() async throws -> [BotEvent] { try await snapshot("events", as: EventsResponse.self).events }
     func settings() async throws -> SettingsResponse { try await snapshot("settings", as: SettingsResponse.self) }
     func lab() async throws -> LabResponse { try await snapshot("lab", as: LabResponse.self) }
+    func report(days: Int) async throws -> ReportResponse {
+        try await snapshot("report_\([7, 30].contains(days) ? days : 0)", as: ReportResponse.self)
+    }
     func labDetail(_ id: String) async throws -> LabStrategy {
         try await snapshot("lab_\(id)", as: LabStrategy.self)
     }

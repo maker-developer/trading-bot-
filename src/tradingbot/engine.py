@@ -316,6 +316,19 @@ class Engine:
             first = day_ago["equity"].iloc[0]
             change = f"\n24 h: {(eq['equity'].iloc[-1] / first - 1) * 100:+.2f} %"
         self.notifier.send("☀️ Resumen diario\n" + self.status_text() + change)
+        if self.clock().weekday() == 0:  # lunes: ¿quién va ganando?
+            self.weekly_summary()
+
+    def weekly_summary(self) -> None:
+        from .report import build_report, weekly_message
+
+        try:
+            rep = build_report(self.cfg, 7, now=pd.Timestamp(self.clock()))
+        except Exception:  # noqa: BLE001 — un resumen nunca debe parar el bot
+            log.exception("No se pudo preparar el resumen semanal")
+            return
+        if rep["rows"]:
+            self._event("info", weekly_message(rep), notify=True)
 
     # ----------------------------------------------------------------- loop
     def run_forever(self, sleep=time.sleep, max_steps: int | None = None) -> None:
